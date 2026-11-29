@@ -10,6 +10,11 @@ Items from the old Suggestions sections that are demonstrably done (so they are 
 
 <!-- Add new entries directly below this line, newest first. -->
 
+### 2026-11-29 — Roadmap consolidated
+- Carlos reviewed the playlist-panel second pass from screenshots ("looking amazing") and asked for everything to go on the roadmap, the build pushed, then a pause. No code changed.
+- `FUTURE.md`: the Roadmap is now the single list of everything planned or done. Added a release order (R1 merge, R2 real-iPhone check, R3 verify direct audio), B8 to B13 (panel second pass done; playlist sync, bulk select, export/share, BPM/key, marketplace data), D5 to D8 (large-collection work, previously only in the ideas list), E5 to E8 (secret rotation, pending code reviews, stale function reference, panel component tests), Phase F (the mobile audit backlog as F1 to F13, including a typography decision and two panel details noticed in testing), Phase G (Decks as G1 to G7) and Phase H (launch: `/links`, the Instagram kit, posting).
+- State at the pause: branch `claude/check-out-jkrunj` is five code commits ahead of master plus this docs commit; nothing merged, nothing deployed to production.
+
 ### 2026-11-21 (second session) — Playlist-panel second pass: filter rail and picker, playlist editor, play in order, `usePlayer` fix
 - **State**: on `claude/check-out-jkrunj` as `763e32a` plus the commit carrying this entry; not merged, not deployed. Carlos chose Filters option A and Playlist editor option A plus two things from option C (running set length, "Move to position…"). Both are built.
 - **Panel title**: Carlos asked for the italic serif heading in the mockup to go. The panel title ("Up Next" / "Playlists" / the playing playlist's name) is now the UI sans, small, bold, upper-case and in the theme's primary colour; the playlist name in the editor is sans bold. The global `h1, h2, h3` serif rule in `src/index.css` is unchanged (the player's track title still uses it).

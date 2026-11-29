@@ -4,7 +4,7 @@ Everything forward-looking. Current state is in `memorystate.md`; finished work 
 
 ## Now
 
-Mobile UX audit backlog. A read-only audit found these; none is fixed yet.
+Mobile UX audit backlog (tracked in the roadmap as Phase F). A read-only audit found these; only M1 is fixed.
 
 ### HIGH
 - [ ] H1 Settings dialog cannot scroll and can become unclosable on small phones: needs a max-height and inner scroll. `src/components/SettingsDialog.tsx`, `src/components/ui/dialog.tsx`
@@ -35,12 +35,7 @@ Mobile UX audit backlog. A read-only audit found these; none is fixed yet.
 
 Title screen: done 2026-11-21 — the main block Carlos approved (connect card, Start Listening, demo crate) is unchanged; sign-in and the install hint moved to a quiet footer, and the screen now scrolls on short phones (audit item M1).
 
-**Proposed order of work**
-1. Ship what is finished: merge `claude/check-out-jkrunj`, then check in production whether direct audio engages (Decks depends on the answer).
-2. The HIGH and MEDIUM items under "Now".
-3. Decks v1.
-4. Decks v2.
-5. Sync and install: playlists in Supabase (C1), a real web app manifest (M7), and B5.
+**Order of work**: see "Release order" at the top of the Roadmap.
 
 Done 2026-11-21 (playlist-panel second pass, not yet merged): the filter redesign and the playlist editor redesign below. Step 1 of the old order, "playlist panel second pass", is finished; what remains before Decks is merge, verify direct audio, and the mobile audit backlog.
 
@@ -103,7 +98,15 @@ Unverified: YouTube's terms on two overlapping embedded players; reverse playbac
 
 ## Roadmap
 
-Status as of 2026-11-21. "Done" items cite the commit or date; details are in `docs/HISTORY.md`.
+Status as of 2026-11-29. This is the single list of everything planned, in progress or done; the sections above hold the detail for the items they are linked from. "Done" items cite the commit or date; details are in `docs/HISTORY.md`.
+
+**Release order** (what happens next, in order)
+1. R1 Merge `claude/check-out-jkrunj` to master. Ships to production: the virtualized playlist and search (`0e24a87`), demo crate, `/links` page and direct-audio rework (`c980540`), title-screen tidy (`796d4cf`), and the filter rail, playlist editor and play-in-order (`763e32a`, `815caef`). CI deploys `invidious-audio` and `yt-dlp-audio`. Waiting on Carlos's go-ahead.
+2. R2 On a real iPhone, after the merge: drag reorder in the editor, the facet picker with the keyboard open, a playlist played in order from start to end.
+3. R3 Verify direct audio in production (gate for G2 onward; see "Verify direct audio in production").
+4. Phase F, HIGH items first.
+5. Phase G v1, then v2 if R3 allows it.
+6. Sync and install: B9, M7 / D3, then B5.
 
 **Phase A — Audio engine: done (`4eed9e2`, 2026-07-17)**
 - [x] A1 Direct audio (yt-dlp/Invidious to HTML5 `<audio>`) in MobilePlayer, iframe kept as the engine that plays first. Reworked in `c980540`, production behaviour unverified.
@@ -120,6 +123,12 @@ Status as of 2026-11-21. "Done" items cite the commit or date; details are in `d
 - [ ] B5 Wantlist thumbs-down release-check flow. Specified 2026-07-20, deliberately not built (per Carlos). Thumbs-down on a wantlist track prompts "This will remove this track — check all tracks from this release?". On yes, queue that release's remaining tracks sequentially; if every track of the release ends up thumbs-down, remove the release from the wantlist (Discogs API delete for OAuth users, local removal for CSV). Needs release-level grouping of preferences, a confirm dialog, a sequential release playback mode, and a wantlist-remove call in `discogs-api`.
 - [x] B6 (new) User playlists: `useUserPlaylists`, localStorage, ids not copies, Queue / Playlists tabs (`0e24a87`). Editor done 2026-11-21 (rename, reorder, move to position, undo, play in order), not yet merged; see "Next".
 - [x] B7 (new) Demo crate: 25 electro and techno records, `?demo` deep link, session-only (`c980540`)
+- [x] B8 (new) Playlist panel second pass (`763e32a`, `815caef`, not yet merged): filter rail and picker, Sort with Year and Label, save a filtered view as a playlist, playlist editor (rename, drag reorder, Move to position, add from library, delete), Undo for remove / move / delete, running set length, play in the playlist's own order, sans panel title.
+- [ ] B9 Playlists in Supabase (`user_playlists` table) so they follow the listener across devices. The localStorage shape already matches. Part of C1.
+- [ ] B10 Bulk select in the playlist editor (remove or move several rows at once).
+- [ ] B11 Playlist export and share: copy a playlist as text or CSV, and a shareable link. Not designed.
+- [ ] B12 BPM and key columns for the DJ-crate view. Needs data the Track model does not have; source undecided.
+- [ ] B13 Marketplace data in Now Playing (lowest / median / highest price) and actions (add to wantlist or collection, open on Discogs).
 
 **Phase C — Unification and structure**
 - [ ] C1 Extension and PWA state bridge (crates, playlists, carts). Partly addressed: PWA user playlists exist, are localStorage-only, and use a model shaped like a future `user_playlists` table (id / name / track_ids / timestamps), so the Supabase move is a transport change. Extension crates, playlists and carts still live in a private IndexedDB (`src/lib/db.ts`); a JSON export/import is the first step.
@@ -132,29 +141,64 @@ Status as of 2026-11-21. "Done" items cite the commit or date; details are in `d
 - [x] D2 Virtualization for large collections: `@tanstack/react-virtual`, 1800 tracks mount 22 rows. Done 2026-11-11 (`0e24a87`).
 - [ ] D3 PWA offline shell (service worker and cover cache). No service worker found in `src/`, `public/` or `index.html`. Related: M7 above.
 - [x] D4 CI gate (npm ci, test, lint, typecheck, build): `.github/workflows/ci.yml` (`4eed9e2`)
+- [ ] D5 Offline cache in IndexedDB instead of localStorage (about 5 MB ceiling; unverified at 10k tracks). Detail in the ideas list.
+- [ ] D6 Progressive hydration: render after the first 1000 cached tracks, load the rest in the background.
+- [ ] D7 Server-side pre-resolution for huge collections (raise the weekly rescan budget or add an on-demand pass).
+- [ ] D8 Dirty-row upserts (upsert only changed rows instead of every row per burst).
 
 **Phase E — Hardening and quality**
 - [ ] E1 Scheduler tests (fake-timer specs for `useBackgroundVerifier`, `usePlayer` invariants). `usePlayer.test.ts` was added 2026-11-21 (the render-time anchoring and ordered-context behaviour); `useBackgroundVerifier` still has no test.
 - [ ] E2 Cover-art write path through an edge function, then lock `release_cover_art` RLS (it is still world-writable by anon)
 - [ ] E3 Dedicated `SESSION_SECRET` env (remove the service-role fallback)
 - [ ] E4 Tighten the CSP once C4 is decided
+- [ ] E5 Rotate the Discogs consumer secret (brief exposure 2026-07-17; the leak is fixed). Needs Carlos.
+- [ ] E6 Code review of `0e24a87` and of the playlist-panel second pass. The review agent for `0e24a87` hit a usage limit and never finished; neither has had an independent review.
+- [ ] E7 Bring `docs/CODEBASE-FUNCTIONS.md` up to date (stale since July) or delete it.
+- [ ] E8 Component tests for the playlist panel (rail, picker, editor). Today only the pure logic and the hooks are tested; the panel was checked by driving a headless browser.
+
+**Phase F — Mobile polish (the audit backlog under "Now")**
+- [x] F1 Title screen scrolls on short phones, footer for sign-in and install hint (M1, `796d4cf`)
+- [ ] F2 Settings dialog scrolls and can always be closed (H1)
+- [ ] F3 Player fits small phones and landscape: `h-dvh`, scrolling `main` (H2)
+- [ ] F4 No page bounce or pull-to-refresh during playback (M2)
+- [ ] F5 Tap targets of 40px or more outside the playlist panel: transport row, header menu button (also needs an aria-label), dialog close, settings controls, clear-CSV X (M3). The playlist panel part is done (B8).
+- [ ] F6 Rewind / fast-forward on touch, including direct-audio mode (M4)
+- [ ] F7 Timeline touch seeking: `touch-action: none`, `touchcancel` (M5)
+- [ ] F8 Keep the preloaded YouTube player across "Start Listening" (M6)
+- [ ] F9 Real web app manifest and 192 / 512 icons so Android can install the PWA (M7); pairs with D3
+- [ ] F10 Apply the saved theme on the title screen (M8)
+- [ ] F11 The LOW items: pitch-row layout shift, sticky hover on touch, `/library` safe area, remaining `100vh`, one product name instead of three, apple-touch-icon, theme-color, toast safe area
+- [ ] F12 Typography pass: the panel title moved from the serif display face to bold sans on 2026-11-21 at Carlos's request. Decide whether the remaining serif headings (the player's track title, the global `h1, h2, h3` rule in `src/index.css`) follow.
+- [ ] F13 Playlist panel details noticed while testing: reopening the panel after "Play in order" lands on the editor rather than the queue; row numbers do not renumber while a drag is in flight.
+
+**Phase G — Decks mode, desktop (see "Decks mode (desktop)")**
+- [ ] G1 Gate: direct audio proven in production (R3). If it never engages, G4 and G5's nudge wait and Decks ships as a volume-only mixer.
+- [ ] G2 `Deck` abstraction over both engines (`play / pause / seek / getTime / getDuration / setRate / getRate / setVolume`); check that two `<audio>` elements and two iframes can play at once.
+- [ ] G3 `/decks` route, desktop only: two decks, load from library, cue, channel faders, constant-power crossfader with a sharp-cut option.
+- [ ] G4 Per-deck pitch fader (±8% / ±16%) on `<audio>` decks, with the fader shown locked and the reason given on iframe decks.
+- [ ] G5 Vinyl interface: spinning platters at 33⅓ rpm with a position marker; trackpad two-finger scroll on the rim = nudge, click-drag on the top = hold and scrub.
+- [ ] G6 v2, only if streams can be fetched with CORS: decoded audio for real scratch, 3-band EQ / filter, BPM detection for beat-matching.
+- [ ] G7 Open questions to settle before G3: YouTube's terms on two overlapping embedded players; reverse playback outside Safari.
+
+**Phase H — Launch and sharing**
+- [x] H1 Link-in-bio page at `/links` (`c980540`; live after R1)
+- [x] H2 Instagram story kit: three 1080×1920 frames, caption and bio line (2026-11-21; produced outside the repo, not stored in it)
+- [ ] H3 Post it: the link sticker points at `/links`, so this waits for R1.
+- [ ] H4 Decide whether the story frames and their source belong in the repo (for example `docs/press/`).
 
 ## Ideas parking lot
 
 Not committed to a phase. Items already in the roadmap are not repeated.
 
-Enormous collections (look-in of 2026-07-18; the caps were removed, these are the next bottlenecks):
+Enormous collections (look-in of 2026-07-18; the caps were removed, these are the next bottlenecks; tracked as D5 to D8):
 - **localStorage ceiling** (about 5 MB): a 10k-track collection's JSON may exceed it and writes would throw silently. Move the offline cache to IndexedDB (the extension's `src/lib/db.ts` is a ready pattern) with a localStorage fallback for small sets. Unverified at 10k tracks.
 - **Progressive hydration**: `track-cache` `get` returns everything, but the client waits for the full payload before first render. Stream page by page (first 1000 gives an instant player, the rest in the background).
 - **Server-side pre-resolution**: for huge sets the client verifier (about 1 track per second) takes hours. Raise the weekly rescan's per-pass row budget or add an on-demand "resolve my pending tracks" server pass.
 - **Dirty-row upserts**: the 500ms-debounced upsert rewrites all rows each burst (20 chunked requests per save at 10k tracks). Track dirty ids and upsert only changed rows.
 
-Playlist follow-ups (2026-11-21):
-- **Sync playlists to Supabase**: a `user_playlists` table. The localStorage shape (id / name / trackIds / timestamps) already matches, so this is a transport change (see C1).
-- **Bulk select in the editor**: select several rows to remove or move at once.
-- **BPM and key columns** (the DJ-crate option): need data the Track model does not have.
+Playlist follow-ups (2026-11-21) are now roadmap items B9 to B12.
 
 Other:
 - Cue preview via a second concurrent stream (see B3), the record-store listening booth behaviour.
-- Marketplace data in the Now Playing panel (lowest / median / highest price) and actions (add to wantlist or collection, open on Discogs); listed in the old PRD as P1, only the wantlist price badge is built. Unverified how much of this exists in the extension panel.
+- Marketplace data in the Now Playing panel (now B13): listed in the old PRD as P1, only the wantlist price badge is built. Unverified how much of this exists in the extension panel.
 - Open questions carried from the old PRD: whether wantlist items auto-import to the collection after a purchase action, how long marketplace prices should be cached (the `discogs-public` path proxy caches 24h), and whether BPM/key detection is in scope for DJs.
