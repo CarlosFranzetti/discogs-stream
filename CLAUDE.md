@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Discogs Vinyl Collection Streamer - A web app that streams your Discogs vinyl collection using YouTube as the playback provider. Users can import their collection/wantlist via CSV (no login required), connect a Discogs account via Settings, or try a session-only electro/techno demo crate. Tracks are resolved through a failsafe search chain (yt-dlp → YouTube scrape → Invidious → Piped → YouTube API) and metadata is persisted to a Supabase database for instant loads on return visits. Playback uses two engines: the YouTube iframe plays immediately and a direct `<audio>` engine takes over when a stream resolves (direct audio is not verified in production; see `memorystate.md`). The Bandcamp embed component was removed as dead code; its edge functions and the `bandcampEmbedSrc` data field remain, with no UI.
+Discogs Vinyl Collection Streamer - A web app that streams your Discogs vinyl collection using YouTube as the playback provider. Users can import their collection/wantlist via CSV (no login required), connect a Discogs account via Settings, or try a session-only electro/techno demo crate. Tracks are resolved through a failsafe search chain (yt-dlp → YouTube scrape → Invidious → Piped → YouTube API) and metadata is persisted to a Supabase database for instant loads on return visits. Playback uses two engines: the YouTube iframe plays immediately and a direct `<audio>` engine takes over when a stream resolves (direct audio does not engage in production: every public Invidious/Piped instance fails; see `memorystate.md`). The Bandcamp embed component was removed as dead code; its edge functions and the `bandcampEmbedSrc` data field remain, with no UI.
 
 **Where project docs live**: `memorystate.md` = current state and deployment facts (read first); `FUTURE.md` = backlog, decisions, roadmap, ideas; `docs/HISTORY.md` = append-only engineering log; `PRD.md` = product requirements; `docs/CODEBASE-FUNCTIONS.md` = function reference.
 
@@ -43,7 +43,7 @@ npm run preview
    - First: Check Supabase database for saved track-to-media mappings (`track-media` edge function)
    - Second: Extract YouTube video IDs from Discogs release `videos` field (quota-free)
    - Third: `youtube-search` edge function → yt-dlp → YouTube results-page scrape (quota-free, no third-party dependency; expected primary tier in production) → Invidious → Piped → Official YouTube API (strictly last — the only tier that burns quota)
-4. **Playback**: dual engine in `MobilePlayer`. The YouTube IFrame Player API (`YouTubePlayer.tsx`, youtube-nocookie iframe) plays immediately. In parallel `useDirectAudio` asks `invidious-audio` and `yt-dlp-audio` for a direct stream (9s client race; disabled for the session after 3 consecutive failures). If one resolves, `DirectAudioPlayer.tsx` (an `<audio>` element) takes over at the elapsed position; if the direct stream fails mid-track the iframe resumes at the elapsed position. The pitch fader (`usePitch`) only works on the direct engine because YouTube's `setPlaybackRate` snaps to its fixed rate set. `useMediaSession` provides lock-screen metadata and transport.
+4. **Playback**: dual engine in `MobilePlayer`. The YouTube IFrame Player API (`YouTubePlayer.tsx`, youtube-nocookie iframe) plays immediately. In parallel `useDirectAudio` asks `invidious-audio` and `yt-dlp-audio` for a direct stream (9s client race; disabled for the session after 3 consecutive failures). If one resolves, `DirectAudioPlayer.tsx` (an `<audio>` element) takes over at the elapsed position; if the direct stream fails mid-track the iframe resumes at the elapsed position. In production today the direct stream never resolves (`invidious-audio` returns 502, `yt-dlp-audio` returns 501), so the iframe is the only engine that plays and the probe switches itself off after three failures. The pitch fader (`usePitch`) only works on the direct engine because YouTube's `setPlaybackRate` snaps to its fixed rate set, so it is inactive in production. `useMediaSession` provides lock-screen metadata and transport.
 
 ### Key Architectural Patterns
 
@@ -73,7 +73,7 @@ npm run preview
 **CSV Import System** (`useCSVCollection`, `csvParser`):
 - Primary path for loading a collection — no Discogs OAuth required
 - Parses Discogs CSV format and converts to Track objects
-- On import: immediately writes all tracks to `discogs_track_cache` table via `upsertTracks`
+- On import: immediately writes all tracks to `discogs_track_cache` table via `upsertTracks`, which de-duplicates by track id, checks every chunk, retries once, and THROWS at the end if rows were lost (callers must handle the failure; it is no longer silent)
 - On return visit: loads cached tracks (with resolved YouTube IDs and cover art) from DB before background verifier starts
 - Persists to localStorage for offline-first fallback
 - `triggerImmediate()` from `useBackgroundVerifier` is called after import to start resolving the first track without waiting for the polling interval
@@ -82,6 +82,7 @@ npm run preview
 - Remote Discogs is the source of truth for OAuth-connected users
 - Releases removed on Discogs are SOFT-deleted (rows flipped to `working_status='non_working'`) — cached rows are never hard-deleted by sync
 - Likes/dislikes (`user_track_preferences`) are read-only from sync's perspective
+- A failed `upsertTracks` chunk does not stop sync: it continues and reports `failedRows`; `useDiscogsSync` shows "N rows not saved to the cloud — tap Re-sync to retry"
 - Pages upsert incrementally, so a mid-sync drop leaves valid state
 - Auto-sync fires only once the local cache is known to be empty; returning users load from cache instantly and re-sync on demand ("Re-sync now")
 
@@ -106,14 +107,15 @@ npm run preview
 - `retryingId` local state + `retriedOnce` ref per component tracks retry lifecycle
 - No status text overlaid on cover art — small icon badge only (⊘ for non_working, spinner for retrying)
 
-**Playlist Search & Crate-Digging Filters** (`MobilePlaylistSheet`):
+**Playlist Search & Crate-Digging Filters** (`PlaylistPanel`, shown in `MobilePlaylistSheet` or docked on desktop):
 - Search bar at the top of the playlist panel filters by title or artist in real time
-- Filters are "one rail, one picker". `FacetRail` is a single horizontally scrolling, never-wrapping row of chips: Sort, then each facet (genre / label / decade / country) that has two or more values in the queue or a selection, then the Collection / Wantlist toggles. Applied filters show as removable chips in a second row, with "Clear all" and a "Save N as playlist" chip. There is no separate style facet — Discogs styles fold into `genre` at ingest
+- Filters are "one rail, one picker". `FacetRail` is a single horizontally scrolling, never-wrapping row of chips: Sort, then each facet (genre / label / decade / country) that has two or more values in the queue or a selection, and, when the source switch is not shown, the Collection / Wantlist toggles. Applied filters show as removable chips in a second row, with "Clear all" and a "Save N as playlist" chip. There is no separate style facet — Discogs styles fold into `genre` at ingest
 - Tapping a facet chip opens `FacetPicker`, which replaces the panel body (no second sheet): draft selection, search field when a facet has more than 8 values, no cap on values (at most 50 listed without a search), and an apply button stating the result count. Counts are disjunctive (computed over tracks matching the search and every OTHER facet), so values that would return nothing are not offered; row order is fixed while the picker is open. Sort is a chip that opens the same picker (Queue order, Artist, Title, Genre, Year, Label). OR within a facet, AND across facets; header shows "X of Y tracks" + filtered runtime
 - All matching logic is in the pure module `src/lib/facets.ts` (`filterTracks`, `facetOptions`, `matchesSearch`, `matchesFacets`, `formatRuntime`, ...); the panel, the facet picker and the add-tracks picker all use it
+- Source switch: when the library has both Collection and Wantlist tracks and no playlist is playing, a full-width three-way switch at the top of the queue (All / Collection / Wantlist, each with its track count) replaces the two chips at the end of the rail. Counts come from the library, so a switched-off source still shows its size. Panel prop `onSetSources`, falling back to `onToggleSource`
 - All filtering (search + facets) is display-only; the real playlist indices are preserved for correct `onSelectTrack` calls
 
-**Virtualized Playlist** (`MobilePlaylistSheet`):
+**Virtualized Playlist** (`PlaylistPanel`):
 - Rows are virtualized with `@tanstack/react-virtual` over a plain overflow container (not Radix ScrollArea), so only visible rows mount (1800 tracks mount about 22 rows)
 - The scroll element is held in state via a callback ref, not a `useRef`: the Sheet content mounts through a portal after the parent's layout effect, and a plain ref made the virtualizer see `null` and render zero rows
 - Search spans title/artist/album/label/year, multi-term (all terms must match), 150ms debounce
@@ -134,6 +136,24 @@ npm run preview
 - No hardcoded YouTube ids (the search chain resolves them); covers are generated SVG data URIs
 - `?demo` query param loads the crate directly (used by the `/links` page)
 
+**Desktop Workspace** (`src/components/desktop/DesktopWorkspace.tsx`, `useIsDesktop`):
+- At 1024px and wider the player sits in a 420px column on the left and the workspace fills the rest. `src/index.css` lifts the 480px `#root` cap with `#root:has([data-desktop-workspace])`; every other screen (title screen, Settings) keeps the phone-width column. The header menu button and the `P` key hide/show the workspace on desktop and open the sheet on the phone
+- `PlaylistPanel` (`variant: 'sheet' | 'docked'`, `initialTab`, `renderTitle`, `quickAddPlaylistId`, `onOpenPlaylistChange`, `rowActions`, `onSetSources`) is memoised and shared: `MobilePlaylistSheet` is a thin Radix sheet around it, and `MobilePlayer` builds one memoised `panelProps` object for the sheet and every docked view
+- Crate mode: one to three views side by side (count in localStorage `discogs_stream_desktop_panes_v1`; default 2, or 3 at 1500px and wider); the first view starts on the Queue, the others on Playlists. Drag a row onto a playlist row or an open playlist editor (`src/lib/dnd.ts`, MIME `application/x-discogs-track`, payload is the track id), or open a playlist in one view and use the + in another view to add straight to it
+
+**Decks** (`src/components/decks/`: `DecksView`, `DeckPanel`, `DeckControls`, `Platter`, `Mixer`, `useDeck`; `src/lib/mixer.ts`, `src/lib/youtubeApi.ts`):
+- Desktop-only mode of the workspace. Two decks, each with its own hidden YouTube player (iframe engine only; there is no `<audio>` deck). Load with the A / B buttons on library rows, by clicking a row (first free deck) or by dragging a row onto a deck
+- The mixer is a volume mixer: channel faders, master, crossfader with Smooth (constant power) and Cut curves (`mixer.ts`). The pitch fader is drawn but locked because pitch needs the direct engine, which does not work in production
+- Platter turns at 33⅓ rpm; click-drag on the top scrubs (seeks on release), two-finger scroll on the rim nudges by small seeks. Keys Q / P play, A / L cue
+- An unplayable video (embedding disabled, removed) makes a deck try up to two other uploads (cached alternate, then a forced re-search) before showing an error
+- Entering Decks pauses the single player, hides its column and turns its transport keys off. Deck state is lost when leaving Decks mode
+
+**Discogs Request Queue** (`src/lib/discogsPublic.ts`):
+- ALL `discogs-public` calls go through this module-level prioritised queue. Never call the edge function directly (`useMarketplace`, `useCsvTrackExpander`, `useCoverArtScraper` and `useWantlistPrices` already use it)
+- One request in flight; priority `high` (release expansion) before `normal` (cover art) before `low` (prices); identical requests are de-duplicated; 1.1 s gap after a real Discogs request, none after a server-cache hit (`x-cache: hit`)
+- A 429 pauses the whole queue for `Retry-After`; 502/503/504 and network errors back off 5 s, 10 s, 20 s; three attempts per request; stale low-priority requests are dropped after 60 s while paused
+- `useCsvTrackExpander.expandAllDetailed` returns `failedReleaseIds`; `MobilePlayer` retries failed expansions up to three times per session, 45 s apart
+
 ### Project Structure
 
 ```
@@ -141,8 +161,12 @@ src/
 ├── components/          # React components
 │   ├── ui/             # shadcn-ui components (auto-generated)
 │   ├── MobilePlayer.tsx # The player (route /) — top-level orchestrator
-│   ├── MobilePlaylistSheet.tsx # Virtualized slide-in panel: Queue/Playlists tabs, search, facet rail, retry UX
+│   ├── MobilePlaylistSheet.tsx # Thin Radix sheet around PlaylistPanel (phone)
+│   ├── desktop/
+│   │   └── DesktopWorkspace.tsx # Crate mode (1-3 docked panel views) and Decks mode, at 1024px and wider
+│   ├── decks/          # Decks mode: DecksView, DeckPanel, DeckControls, Platter, Mixer, useDeck
 │   ├── playlist/       # Playlist panel pieces
+│   │   ├── PlaylistPanel.tsx  # Virtualized panel: Queue/Playlists tabs, search, source switch, facet rail, retry UX (variant sheet | docked)
 │   │   ├── FacetRail.tsx      # One-row chip rail + applied-filter chips
 │   │   ├── FacetPicker.tsx    # Per-facet / sort picker that replaces the panel body
 │   │   ├── PlaylistEditor.tsx # Listen/Edit view of one playlist (reorder, move, undo)
@@ -163,7 +187,7 @@ src/
 │   ├── useTrackMediaResolver.ts # Media source resolution
 │   ├── useDirectAudio.ts        # Asks invidious-audio + yt-dlp-audio for a direct stream URL
 │   ├── useMediaSession.ts       # Lock-screen metadata/artwork + transport handlers
-│   ├── useWantlistPrices.ts     # Rate-limited (1 req/s) marketplace price lookups for wantlist rows
+│   ├── useWantlistPrices.ts     # Marketplace price lookups for wantlist rows (low priority on the discogsPublic queue, shared price cache)
 │   ├── useUserPlaylists.ts      # localStorage playlists of track ids
 │   ├── usePlayer.ts             # Player state + shuffle/sequential/ordered-context logic
 │   ├── useAudioController.ts    # Unified volume/mute across YT player + HTML5 audio
@@ -175,6 +199,7 @@ src/
 │   ├── useCsvTrackExpander.ts   # Expands CSV rows into tracks via discogs-public
 │   ├── useTrackPreferences.ts   # Like/dislike persistence
 │   ├── useKeyboardShortcuts.ts  # Desktop keyboard controls
+│   ├── useIsDesktop.ts          # 1024px-and-wider check for the desktop workspace
 │   ├── useSettings.ts           # localStorage app settings + change event
 │   ├── useTheme.ts              # Theme switching (see Theme Classes gotcha)
 │   └── useAuth.ts               # Supabase auth session state
@@ -183,6 +208,10 @@ src/
 ├── lib/                # Utilities
 │   ├── discogs.ts      # Discogs data parsing
 │   ├── csvParser.ts    # Discogs CSV parsing
+│   ├── discogsPublic.ts # Prioritised request queue for every discogs-public call
+│   ├── dnd.ts          # Drag-and-drop payload helpers (MIME application/x-discogs-track)
+│   ├── mixer.ts        # Crossfader curves, platter angle, clock (Decks)
+│   ├── youtubeApi.ts   # Shared YouTube IFrame API loader
 │   ├── facets.ts       # Pure search/facet/sort/runtime logic for the playlist panel
 │   ├── youtube.ts      # YouTube URL extraction
 │   └── utils.ts        # cn() helper
@@ -206,12 +235,12 @@ public/
 Located in `supabase/functions/`:
 - `discogs-auth`: OAuth1 token exchange
 - `discogs-api`: Proxies Discogs API calls (collection, wantlist, release details)
-- `discogs-public`: Fetches release data from Discogs without authentication (used for CSV imports and cover art)
+- `discogs-public`: Fetches release data and marketplace stats from Discogs for CSV imports, cover art and prices. Every request authenticates with the `Authorization: Discogs key=…, secret=…` header (no credentials in URLs). Upstream 429 → 429 with `Retry-After`; other upstream errors → 502 (logged with status); success carries `x-cache: hit|miss` and, on a miss, `x-discogs-ratelimit-remaining` (CORS-exposed). Clients must call it through `src/lib/discogsPublic.ts`
 - `youtube-search`: YouTube search with failsafe chain (yt-dlp → YouTube scrape → Invidious → Piped → YouTube API). yt-dlp is an instant no-op in Supabase's edge runtime (no subprocesses) but kept first for self-hosted deployments; the results-page scrape is the reliable quota-free tier
 - `track-media`: CRUD for saved track-to-media mappings (stores YouTube IDs or Bandcamp embeds per release/track)
 - `invidious-audio`: Extracts direct audio stream URLs; races the vetted Invidious instances, then Piped (`/streams/{id}`), within about 8s and prefers m4a (quota-free). `verify_jwt = true`
 - `yt-dlp-audio`: Extracts audio URLs using yt-dlp; returns 501 `yt_dlp_unavailable` immediately on Supabase (no subprocesses), works only if self-hosted. `verify_jwt = true`
-- `track-cache`: CRUD for `discogs_track_cache` table (persists track metadata across sessions). Writes/deletes on username-keyed rows require a valid HMAC session; `csv-*` capability keys pass as-is. `get` pages internally in 1000-row batches with no total cap (PostgREST's 1000-row response cap used to truncate collections >1000 tracks); client upserts are chunked at 500 rows/request
+- `track-cache`: CRUD for `discogs_track_cache` table (persists track metadata across sessions). Writes/deletes on username-keyed rows require a valid HMAC session; `csv-*` capability keys pass as-is. `get` pages internally in 1000-row batches with no total cap (PostgREST's 1000-row response cap used to truncate collections >1000 tracks); upsert de-duplicates by `track_id` (last wins) and every `db_error` logs the Postgres code and message and returns the code; client upserts are chunked at 500 rows/request
 - `youtube-rescan-weekly`: Weekly link-health rescan — walks `discogs_track_cache`, re-runs the `youtube-search` chain, updates youtube1/youtube2 and flips `working_status`; logs to `rescan_log`. Scheduled via pg_cron `0 4 * * 0` (after daily YouTube quota reset); paced at ~100 rows/min (600ms between calls). Manual trigger: POST `{ "limit": N }`
 - `_shared/session.ts`: Shared session helpers used across functions
 
@@ -260,7 +289,7 @@ Supabase edge functions require:
 
 ## Testing
 
-Tests use Vitest + jsdom (`globals: true`, setup in `src/test/setup.ts`). Test files: `src/hooks/useYouTubeSearch.test.ts`, `src/hooks/usePlayer.test.ts`, `src/hooks/useUserPlaylists.test.ts`, `src/lib/csvParser.test.ts`, `src/lib/facets.test.ts`
+Tests use Vitest + jsdom (`globals: true`, setup in `src/test/setup.ts`). Test files: `src/hooks/useYouTubeSearch.test.ts`, `src/hooks/usePlayer.test.ts`, `src/hooks/useUserPlaylists.test.ts`, `src/hooks/useTrackCache.test.ts`, `src/lib/csvParser.test.ts`, `src/lib/facets.test.ts`, `src/lib/discogsPublic.test.ts`, `src/lib/mixer.test.ts`, `src/components/playlist/PlaylistPanel.test.tsx`
 
 Run specific test file:
 ```bash
