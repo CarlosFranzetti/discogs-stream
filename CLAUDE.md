@@ -8,6 +8,8 @@ Discogs Vinyl Collection Streamer - A web app that streams your Discogs vinyl co
 
 **Where project docs live**: `memorystate.md` = current state and deployment facts (read first); `FUTURE.md` = backlog, decisions, roadmap, ideas; `docs/HISTORY.md` = append-only engineering log; `PRD.md` = product requirements; `docs/CODEBASE-FUNCTIONS.md` = function reference.
 
+**Before researching anything** (third-party services, limits, terms, browser behaviour): read `docs/research/INDEX.md`. It lists every question already looked up, the answer, and the date to re-check it. New research goes in `docs/research/<date>/<topic>.md` in the format set by `docs/research/README.md`, with a row added to the index in the same session.
+
 ## Development Commands
 
 ```bash

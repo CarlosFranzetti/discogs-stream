@@ -118,7 +118,7 @@ Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; C
 - [x] A3 Candidate failover (cached `youtube2` tried before re-searching on error 150/101)
 - [x] A4 Set-length totals in the playlist sheet header
 - [x] A5 +/-8% pitch fader (`usePitch`, `preservesPitch=false`); active only on the direct engine, so inactive in production today
-- [ ] A6 Find a working direct-audio source. Every public Invidious and Piped instance fails (403, 530, 500, 502, TLS mismatch; see "Direct audio in production"). The only route identified so far is a self-hosted yt-dlp or Invidious that the `invidious-audio` / `yt-dlp-audio` functions can reach. Unblocks the pitch fader, B3 and Decks pitch / nudge / scratch.
+- [ ] A6 Find a working direct-audio source. Every public Invidious and Piped instance fails (403, 530, 500, 502, TLS mismatch; see "Direct audio in production"). The only route identified so far is a self-hosted yt-dlp or Invidious that the `invidious-audio` / `yt-dlp-audio` functions can reach. Unblocks the pitch fader, B3 and Decks pitch / nudge / scratch. Researched 2026-11-30 (`docs/research/2026-11-30/direct-audio-sources.md`): no public route exists; the only technical route is a private yt-dlp resolver plus byte proxy on a home connection, which breaches YouTube's terms. The file has a one-hour experiment with pass and kill criteria. Carlos's decision.
 
 **Phase B — Collector surfaces**
 - [x] B1 Wantlist price badges (`useWantlistPrices`, `4eed9e2`)
@@ -138,6 +138,7 @@ Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; C
 - [x] B15 (new) Desktop workspace (`9719e15`, not merged). At 1024px and wider the player sits in a 420px left column and `DesktopWorkspace` fills the rest; the header menu button and the `P` key hide / show it. Playlist panel extracted to `src/components/playlist/PlaylistPanel.tsx`. Crate mode: one to three views side by side; build playlists by dragging a row onto a playlist row or an open editor, or with the + in another view ("+ adds to <name>"). Driven in headless Chromium (two views, quick add, drag onto an editor); not tried on a real Mac. See HISTORY 2026-11-30 and `CLAUDE.md`.
 - [x] B16 (new) Discogs load hardening (`bd55352`, not merged). Header auth and one prioritised request queue for `discogs-public` (`src/lib/discogsPublic.ts`), 429 passed through with `Retry-After`, retries of failed release expansions, `track-cache` de-duplication and error logging, `upsertTracks` that throws on lost rows. Not deployed, so unverified live: after the merge, check the function logs for 429 / 502 instead of 500 and for `track-cache ... db_error:` lines. The duplicate-`track_id` cause of the two `db_error` 500s is the likeliest, not proven.
 - [ ] B17 Desktop gaps: the title screen and Settings are still phone-width; keyboard focus order across the docked views is not reviewed; playlist-editor rows cannot be dragged to a deck or to another playlist (only queue rows are draggable).
+- [ ] B18 (new, research 2026-11-30) SoundCloud mixes: a "Mixes" area where a pasted SoundCloud URL plays through SoundCloud's official widget, title and artwork from the key-less oEmbed endpoint. No pitch (the widget has no playback rate). Store only the URL and a label: SoundCloud's API terms forbid persistently storing titles and images, and name a combined SoundCloud-with-YouTube experience as forbidden; whether that reaches widget and oEmbed use is unstated. Waiting on Carlos's answers to the questions in `docs/research/2026-11-30/soundcloud-mixes.md`.
 
 **Phase C — Unification and structure**
 - [ ] C1 Extension and PWA state bridge (crates, playlists, carts). Partly addressed: PWA user playlists exist, are localStorage-only, and use a model shaped like a future `user_playlists` table (id / name / track_ids / timestamps), so the Supabase move is a transport change. Extension crates, playlists and carts still live in a private IndexedDB (`src/lib/db.ts`); a JSON export/import is the first step.
@@ -154,6 +155,8 @@ Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; C
 - [ ] D6 Progressive hydration: render after the first 1000 cached tracks, load the rest in the background.
 - [ ] D7 Server-side pre-resolution for huge collections (raise the weekly rescan budget or add an on-demand pass).
 - [ ] D8 Dirty-row upserts (upsert only changed rows instead of every row per burst).
+- [ ] D9 (new, research 2026-11-30) Cover images: use Discogs' 150px variant in list rows (about 3 KB against about 69 KB for the 600px one now used everywhere), set `width` / `height` / `decoding`, `fetchpriority="high"` on the playing cover, preconnect to the image host and Supabase, preload the next track's cover, and fix the error fallback that can blank later covers. Client only; no proxy and no service worker for Discogs images (no CORS headers; terms restrict re-hosting). `docs/research/2026-11-30/00-summary.md`
+- [ ] D10 (new, research 2026-11-30) Stop repeating work on load: D8 first (every change currently rewrites the whole library), skip re-expanding CSV releases whose per-track rows are already cached (read from code, confirm in the network panel first), and stop downloading the unused `cover2..cover4` columns. Measure a returning load before and after.
 
 **Phase E — Hardening and quality**
 - [ ] E1 Scheduler tests (fake-timer specs for `useBackgroundVerifier`, `usePlayer` invariants). `usePlayer.test.ts` was added 2026-11-21 (the render-time anchoring and ordered-context behaviour); `useBackgroundVerifier` still has no test.
@@ -164,6 +167,7 @@ Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; C
 - [ ] E6 Code review of `0e24a87` and of the playlist-panel second pass (both merged). The review agent for `0e24a87` hit a usage limit and never finished; neither has had an independent review. The two newer commits (`bd55352`, `9719e15`) have none either.
 - [ ] E7 Bring `docs/CODEBASE-FUNCTIONS.md` up to date (stale since July) or delete it.
 - [ ] E8 Component tests for the playlist panel (rail, picker, editor). `PlaylistPanel.test.tsx` (7 tests, 2026-11-30) covers the panel; the facet picker and editor have no component tests.
+- [x] E9 (new) Research ledger: `docs/research/INDEX.md` lists every question already looked up, with a re-check date, and `CLAUDE.md` tells future sessions to read it first (2026-11-30).
 
 **Phase F — Mobile polish (the audit backlog under "Now")**
 - [x] F1 Title screen scrolls on short phones, footer for sign-in and install hint (M1, `796d4cf`)
@@ -189,6 +193,7 @@ Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; C
 - [ ] G6 v2, only if streams can be fetched with CORS (needs A6 first): decoded audio for real scratch, 3-band EQ / filter, BPM detection for beat-matching.
 - [ ] G7 Open question: YouTube's terms on two overlapping embedded players; reverse playback outside Safari.
 - [ ] G8 Decks gaps found in v1: no BPM; scrub seeks on release only; the library is a single view while in Decks; decks state is lost when leaving Decks mode; small laptop heights (under about 800px) leave little room for the library under the decks. No audible playback has been tested (the sandbox's YouTube embeds all answer "Video unavailable"), so deck play, time advance, scrub and nudge seeks are unverified.
+- [ ] G9 (new, research 2026-11-30) YouTube policy position. The policy text asks for a player of at least 200x200 that is not obscured and forbids separating audio from video; this has applied to the whole app's hidden player from the start, not only to Decks. The multiple-player sentence is about players that play automatically. Options: accept the risk for a personal app, or show each player visibly at 200x200 or more. Carlos's decision. `docs/research/2026-11-30/youtube-player-rules-and-decks.md`
 
 **Phase H — Launch and sharing**
 - [x] H1 Link-in-bio page at `/links` (`c980540`; live since 2026-11-30)
