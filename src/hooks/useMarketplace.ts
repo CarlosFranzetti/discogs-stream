@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
-import { MarketplaceStats } from '@/types/extension';
+import { MarketplaceStats, SimilarRelease } from '@/types/extension';
+import { discogsPublic } from '@/lib/discogsPublic';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
 
@@ -13,18 +14,37 @@ async function callDiscogsProxy(action: string, params: Record<string, unknown> 
   return res.json();
 }
 
-async function callDiscogsPublic(path: string) {
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/discogs-public`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path }),
-  });
-  if (!res.ok) throw new Error(`Discogs public API error: ${res.status}`);
-  return res.json();
+interface DiscogsPublicResponse {
+  num_for_sale?: number;
+  lowest_price?: { value?: number; currency?: string } | null;
+  results?: Array<{
+    id: number;
+    title: string;
+    year?: number;
+    cover_image?: string;
+    thumb?: string;
+    label?: string | string[];
+    genre?: string | string[];
+    style?: string | string[];
+    country?: string;
+  }>;
 }
 
+// All lookups share one prioritised, rate-limited queue (src/lib/discogsPublic.ts);
+// marketplace/search lookups are the least important, hence 'low'.
+function callDiscogsPublic(path: string): Promise<DiscogsPublicResponse> {
+  return discogsPublic<DiscogsPublicResponse>({ path }, 'low');
+}
+
+/**
+ * One price cache for the whole app, not one per hook instance: the desktop
+ * workspace mounts several playlist views, and each used to look up the same
+ * releases again.
+ */
+const sharedStatsCache = new Map<number, MarketplaceStats>();
+
 export function useMarketplace() {
-  const [statsCache] = useState(new Map<number, MarketplaceStats>());
+  const statsCache = sharedStatsCache;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -116,15 +136,15 @@ export function useMarketplace() {
         Object.entries(searchParams).map(([k, v]) => [k, String(v)])
       )}`);
 
-      return (data.results || []).map((r: Record<string, unknown>) => ({
+      return (data.results || []).map((r): SimilarRelease => ({
         id: r.id,
         title: r.title,
-        artist: (r.title as string)?.split(' - ')[0] || '',
+        artist: r.title?.split(' - ')[0] || '',
         year: r.year || 0,
         coverUrl: r.cover_image || r.thumb || '',
-        label: Array.isArray(r.label) ? r.label[0] : r.label || '',
-        genre: Array.isArray(r.genre) ? r.genre[0] : r.genre || '',
-        style: Array.isArray(r.style) ? r.style[0] : r.style || '',
+        label: (Array.isArray(r.label) ? r.label[0] : r.label) || '',
+        genre: (Array.isArray(r.genre) ? r.genre[0] : r.genre) || '',
+        style: (Array.isArray(r.style) ? r.style[0] : r.style) || '',
         country: r.country || '',
       }));
     } catch (e) {

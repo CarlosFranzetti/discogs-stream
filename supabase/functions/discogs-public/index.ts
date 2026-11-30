@@ -5,6 +5,7 @@ const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Expose-Headers': 'x-cache, x-discogs-ratelimit-remaining, retry-after',
 };
 
 const DISCOGS_CONSUMER_KEY = Deno.env.get('DISCOGS_CONSUMER_KEY')!;
@@ -13,14 +14,82 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
-// Discogs key (and secret, when configured) auth appended as query params.
-// Mirrors the existing release fetch which uses the consumer key only; the
-// secret is added when present because the marketplace stats endpoint benefits
-// from full app auth.
-function discogsAuthParams(): string {
+// Discogs app auth goes in the Authorization header (never the URL), so every
+// request gets the authenticated rate tier and credentials cannot be echoed
+// back in response bodies or land in logs. The secret is included when
+// configured; otherwise key-only.
+function discogsAuthHeader(): string {
   return DISCOGS_CONSUMER_SECRET
-    ? `key=${DISCOGS_CONSUMER_KEY}&secret=${DISCOGS_CONSUMER_SECRET}`
-    : `key=${DISCOGS_CONSUMER_KEY}`;
+    ? `Discogs key=${DISCOGS_CONSUMER_KEY}, secret=${DISCOGS_CONSUMER_SECRET}`
+    : `Discogs key=${DISCOGS_CONSUMER_KEY}`;
+}
+
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  extraHeaders: Record<string, string> = {},
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json', ...extraHeaders },
+  });
+}
+
+type DiscogsFetchResult =
+  // Discogs payloads are proxied, not modelled: the shape differs per endpoint.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  | { ok: true; data: any; remaining: string | null }
+  | { ok: false; response: Response };
+
+// The single place that talks to api.discogs.com. Both the path handler and
+// the release handler go through here so their upstream status handling
+// cannot drift apart. Upstream errors are returned as ready-made Responses
+// (429 / 404 / 502) rather than thrown; only genuine bugs reach the outer
+// catch (500).
+async function fetchDiscogs(
+  discogsPath: string,
+  notFoundMessage: string,
+): Promise<DiscogsFetchResult> {
+  const response = await fetch(`https://api.discogs.com${discogsPath}`, {
+    headers: {
+      'User-Agent': 'DiscogsRadio/1.0',
+      'Authorization': discogsAuthHeader(),
+    },
+  });
+
+  if (response.status === 429) {
+    const upstreamRetry = (response.headers.get('Retry-After') || '').trim();
+    const retryAfter = /^\d+$/.test(upstreamRetry) ? upstreamRetry : '30';
+    return {
+      ok: false,
+      response: jsonResponse({ error: 'rate_limited' }, 429, { 'Retry-After': retryAfter }),
+    };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, response: jsonResponse({ error: notFoundMessage }, 404) };
+  }
+
+  if (!response.ok) {
+    let bodyText = '';
+    try {
+      bodyText = await response.text();
+    } catch {
+      // ignore: body is only used for the log line
+    }
+    console.error(`Discogs upstream error: status=${response.status} body=${bodyText.slice(0, 200)}`);
+    return {
+      ok: false,
+      response: jsonResponse({ error: 'discogs_upstream_error', status: response.status }, 502),
+    };
+  }
+
+  const data = await response.json();
+  return {
+    ok: true,
+    data,
+    remaining: response.headers.get('X-Discogs-Ratelimit-Remaining'),
+  };
 }
 
 // Strict whitelist of query params accepted for /database/search. Arbitrary
@@ -58,10 +127,7 @@ async function handlePathRequest(path: string): Promise<Response> {
     const rawQueryString = path.slice(path.indexOf('?') + 1);
     discogsPath = `/database/search?${buildSearchQuery(rawQueryString)}`;
   } else {
-    return new Response(JSON.stringify({ error: 'Path not allowed' }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ error: 'Path not allowed' }, 400);
   }
 
   const cacheKey = `discogs-public:path:${discogsPath}`;
@@ -75,40 +141,19 @@ async function handlePathRequest(path: string): Promise<Response> {
     .limit(1)
     .maybeSingle();
   if (cached?.results) {
-    return new Response(JSON.stringify(cached.results), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse(cached.results, 200, { 'x-cache': 'hit' });
   }
 
-  const sep = discogsPath.includes('?') ? '&' : '?';
-  const url = `https://api.discogs.com${discogsPath}${sep}${discogsAuthParams()}`;
   console.log(`Fetching public Discogs path: ${discogsPath}`);
 
-  const response = await fetch(url, {
-    headers: { 'User-Agent': 'DiscogsRadio/1.0' },
-  });
+  const result = await fetchDiscogs(discogsPath, 'Not found');
+  if (!result.ok) return result.response;
+  const data = result.data;
 
-  if (response.status === 429) {
-    return new Response(JSON.stringify({ error: 'Rate limited by Discogs' }), {
-      status: 429,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-  }
-  if (!response.ok) {
-    if (response.status === 404) {
-      return new Response(JSON.stringify({ error: 'Not found' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-    throw new Error(`Discogs API error: ${await response.text()}`);
-  }
-
-  const data = await response.json();
-
-  // SECURITY: Discogs echoes the request query string — including our
-  // key/secret — back inside pagination.urls. Strip it before the payload
-  // ever reaches the cache or a client.
+  // SECURITY (defence in depth): Discogs echoes the request query string back
+  // inside pagination.urls. Credentials are no longer sent in the URL, but the
+  // scrub stays in case that ever regresses. Strip it before the payload
+  // reaches the cache or a client.
   if (data && typeof data === 'object' && data.pagination) {
     delete data.pagination.urls;
   }
@@ -120,9 +165,9 @@ async function handlePathRequest(path: string): Promise<Response> {
     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
   });
 
-  return new Response(JSON.stringify(data), {
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-  });
+  const extra: Record<string, string> = { 'x-cache': 'miss' };
+  if (result.remaining != null) extra['x-discogs-ratelimit-remaining'] = result.remaining;
+  return jsonResponse(data, 200, extra);
 }
 
 serve(async (req) => {
@@ -157,34 +202,18 @@ serve(async (req) => {
       .limit(1)
       .maybeSingle();
     if (cached?.results) {
-      return new Response(JSON.stringify(cached.results), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse(cached.results, 200, { 'x-cache': 'hit' });
     }
 
     console.log(`Fetching public Discogs release: ${release_id}`);
 
     // Fetch release data from Discogs public API
-    const response = await fetch(
-      `https://api.discogs.com/releases/${release_id}?key=${DISCOGS_CONSUMER_KEY}`,
-      {
-        headers: {
-          'User-Agent': 'DiscogsRadio/1.0',
-        },
-      }
+    const fetched = await fetchDiscogs(
+      `/releases/${encodeURIComponent(String(release_id))}`,
+      'Release not found',
     );
-
-    if (!response.ok) {
-      if (response.status === 404) {
-        return new Response(JSON.stringify({ error: 'Release not found' }), {
-          status: 404,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
-      }
-      throw new Error(`Discogs API error: ${await response.text()}`);
-    }
-
-    const data = await response.json();
+    if (!fetched.ok) return fetched.response;
+    const data = fetched.data;
 
     // Return full release data (cover art + tracklist + videos)
     const result = {
@@ -222,9 +251,9 @@ serve(async (req) => {
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     });
 
-    return new Response(JSON.stringify(result), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    const extra: Record<string, string> = { 'x-cache': 'miss' };
+    if (fetched.remaining != null) extra['x-discogs-ratelimit-remaining'] = fetched.remaining;
+    return jsonResponse(result, 200, extra);
 
   } catch (error) {
     console.error('Discogs public API error:', error);

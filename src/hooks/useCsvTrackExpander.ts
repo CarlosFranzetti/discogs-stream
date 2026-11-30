@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import { Track } from '@/types/track';
+import { discogsPublic } from '@/lib/discogsPublic';
 import { parseDiscogsDurationToSeconds, extractYouTubeIdsFromDiscogsRelease } from '@/lib/discogs';
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 
 interface DiscogsPublicRelease {
   id: number;
@@ -28,16 +28,17 @@ interface DiscogsPublicRelease {
 
 async function fetchReleaseDetails(releaseId: number): Promise<DiscogsPublicRelease | null> {
   try {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/discogs-public`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ release_id: releaseId }),
-    });
-    if (!res.ok) return null;
-    return res.json();
+    // 'high': a release lookup is what turns an album into playable tracks.
+    return await discogsPublic<DiscogsPublicRelease>({ release_id: releaseId }, 'high');
   } catch {
     return null;
   }
+}
+
+export interface ExpandAllResult {
+  tracks: Track[];
+  /** Releases whose details could not be fetched (not releases with no playable tracklist). */
+  failedReleaseIds: number[];
 }
 
 /**
@@ -45,19 +46,21 @@ async function fetchReleaseDetails(releaseId: number): Promise<DiscogsPublicRele
  * by fetching the full tracklist from the Discogs public API.
  */
 export function useCsvTrackExpander() {
-  const expandRelease = useCallback(async (releasePlaceholder: Track): Promise<Track[]> => {
+  const expandReleaseDetailed = useCallback(async (
+    releasePlaceholder: Track,
+  ): Promise<{ tracks: Track[]; failed: boolean }> => {
     const releaseId = releasePlaceholder.discogsReleaseId;
-    if (!releaseId) return [releasePlaceholder];
+    if (!releaseId) return { tracks: [releasePlaceholder], failed: false };
 
     const details = await fetchReleaseDetails(releaseId);
-    if (!details) return [releasePlaceholder];
+    if (!details) return { tracks: [releasePlaceholder], failed: true };
 
     const tracklist = Array.isArray(details.tracklist) ? details.tracklist : [];
     const playableTracks = tracklist.filter(
       (t) => (!t.type_ || t.type_ === 'track') && t.title?.trim()
     );
 
-    if (playableTracks.length === 0) return [releasePlaceholder];
+    if (playableTracks.length === 0) return { tracks: [releasePlaceholder], failed: false };
 
     // Cover art
     const coverUrls = (details.images || [])
@@ -117,21 +120,28 @@ export function useCsvTrackExpander() {
       idx++;
     }
 
-    return tracks;
+    return { tracks, failed: false };
   }, []);
 
+  const expandRelease = useCallback(
+    async (releasePlaceholder: Track): Promise<Track[]> =>
+      (await expandReleaseDetailed(releasePlaceholder)).tracks,
+    [expandReleaseDetailed],
+  );
+
   /**
-   * Expand an array of release-level tracks into per-track entries.
-   * 3 in flight at a time — discogs-public has 24h server-side caching so
-   * repeat fetches return instantly, and the consumer-key-authenticated
-   * Discogs origin (60 req/min) absorbs new fetches comfortably at this rate.
+   * Expand an array of release-level tracks into per-track entries and report
+   * which releases could not be fetched. Rate limiting, priorities and retries
+   * are handled by the shared queue in `src/lib/discogsPublic.ts` (one request
+   * in flight globally); the 3 workers below only keep that queue fed.
    */
-  const expandAll = useCallback(
+  const expandAllDetailed = useCallback(
     async (
       releaseTracks: Track[],
       onProgress?: (expanded: Track[], done: number, total: number) => void,
-    ): Promise<Track[]> => {
+    ): Promise<ExpandAllResult> => {
       const result: Track[] = [];
+      const failedReleaseIds: number[] = [];
       const seen = new Set<number>();
       const unique = releaseTracks.filter((p) => {
         const rid = p.discogsReleaseId;
@@ -149,8 +159,9 @@ export function useCsvTrackExpander() {
         while (cursor < unique.length) {
           const idx = cursor++;
           const placeholder = unique[idx];
-          const expanded = await expandRelease(placeholder);
-          result.push(...expanded);
+          const { tracks, failed } = await expandReleaseDetailed(placeholder);
+          if (failed && placeholder.discogsReleaseId) failedReleaseIds.push(placeholder.discogsReleaseId);
+          result.push(...tracks);
           completed++;
           onProgress?.(result, completed, unique.length);
         }
@@ -160,10 +171,19 @@ export function useCsvTrackExpander() {
         Array.from({ length: Math.min(CONCURRENCY, unique.length) }, runOne)
       );
 
-      return result;
+      return { tracks: result, failedReleaseIds };
     },
-    [expandRelease],
+    [expandReleaseDetailed],
   );
 
-  return { expandRelease, expandAll };
+  /** Same as {@link expandAllDetailed} but returns only the tracks (failed releases keep their placeholder). */
+  const expandAll = useCallback(
+    async (
+      releaseTracks: Track[],
+      onProgress?: (expanded: Track[], done: number, total: number) => void,
+    ): Promise<Track[]> => (await expandAllDetailed(releaseTracks, onProgress)).tracks,
+    [expandAllDetailed],
+  );
+
+  return { expandRelease, expandAll, expandAllDetailed };
 }

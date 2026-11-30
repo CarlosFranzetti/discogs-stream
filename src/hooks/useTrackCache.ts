@@ -79,7 +79,7 @@ export function useTrackCache() {
   const upsertTracks = useCallback(async (ownerKey: string, tracks: Track[]) => {
     if (!ownerKey || tracks.length === 0) return;
 
-    const items = tracks.map((track) => {
+    const rows = tracks.map((track) => {
       const covers = getTrackCovers(track);
       const videos = getTrackVideos(track);
       return {
@@ -106,18 +106,45 @@ export function useTrackCache() {
       };
     });
 
+    // De-duplicate by track_id (last wins): one batch holding the same key twice
+    // makes the upsert fail outright ("cannot affect row a second time").
+    const items = [...new Map(rows.map((r) => [r.track_id, r])).values()];
+
     // Chunked so enormous collections don't ship one multi-MB request — the DB
     // ingests 500 rows at a time, sequentially, with no cap on total size.
     const CHUNK_SIZE = 500;
     const session = readDiscogsSessionToken();
-    for (let i = 0; i < items.length; i += CHUNK_SIZE) {
-      await supabase.functions.invoke('track-cache', {
-        body: {
-          action: 'upsert',
-          items: items.slice(i, i + CHUNK_SIZE),
-          session,
-        },
-      });
+    const chunkCount = Math.ceil(items.length / CHUNK_SIZE);
+    let failedRows = 0;
+
+    const send = async (chunk: typeof items): Promise<string | null> => {
+      try {
+        const { data, error } = await supabase.functions.invoke('track-cache', {
+          body: { action: 'upsert', items: chunk, session },
+        });
+        if (error) return error.message || 'invoke error';
+        if (data?.error) return String(data.error);
+        return null;
+      } catch (e) {
+        return e instanceof Error ? e.message : 'invoke threw';
+      }
+    };
+
+    for (let c = 0; c < chunkCount; c++) {
+      const chunk = items.slice(c * CHUNK_SIZE, (c + 1) * CHUNK_SIZE);
+      let failure = await send(chunk);
+      if (failure) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        failure = await send(chunk);
+      }
+      if (failure) {
+        failedRows += chunk.length;
+        console.error(`track-cache upsert chunk ${c + 1}/${chunkCount} (${chunk.length} rows) failed: ${failure}`);
+      }
+    }
+
+    if (failedRows > 0) {
+      throw new Error(`track-cache upsert failed for ${failedRows} of ${items.length} rows`);
     }
   }, []);
 

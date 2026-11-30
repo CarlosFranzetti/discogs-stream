@@ -85,7 +85,8 @@ serve(async (req) => {
 
         const { data, error } = await query;
         if (error) {
-          return new Response(JSON.stringify({ error: 'db_error' }), {
+          console.error('track-cache get db_error:', error.code, error.message);
+          return new Response(JSON.stringify({ error: 'db_error', code: error.code }), {
             status: 500,
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           });
@@ -148,18 +149,27 @@ serve(async (req) => {
         });
       }
 
+      // Postgres rejects an ON CONFLICT batch that touches the same key twice
+      // ("cannot affect row a second time"), e.g. a collector owning two copies
+      // of a release. De-duplicate by track_id: last occurrence wins, order of
+      // first appearance is kept. (All rows share one owner_key, checked above.)
+      const byTrackId = new Map<string, (typeof rows)[number]>();
+      for (const r of rows) byTrackId.set(r.track_id, r);
+      const dedupedRows = [...byTrackId.values()];
+
       const { error } = await supabase
         .from('discogs_track_cache')
-        .upsert(rows, { onConflict: 'owner_key,track_id' });
+        .upsert(dedupedRows, { onConflict: 'owner_key,track_id' });
 
       if (error) {
-        return new Response(JSON.stringify({ error: 'db_error' }), {
+        console.error('track-cache upsert db_error:', error.code, error.message);
+        return new Response(JSON.stringify({ error: 'db_error', code: error.code }), {
           status: 500,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
 
-      return new Response(JSON.stringify({ ok: true, count: rows.length }), {
+      return new Response(JSON.stringify({ ok: true, count: dedupedRows.length }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
@@ -186,7 +196,8 @@ serve(async (req) => {
         .eq('owner_key', ownerKey);
 
       if (error) {
-        return new Response(JSON.stringify({ error: 'db_error' }), {
+        console.error('track-cache delete db_error:', error.code, error.message);
+        return new Response(JSON.stringify({ error: 'db_error', code: error.code }), {
           status: 500,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });

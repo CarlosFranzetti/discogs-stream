@@ -35,6 +35,8 @@ export interface SyncResult {
   ok: boolean;
   upserted: number;
   softDeleted: number;
+  /** Rows that could not be written to the cloud cache (sync still counts as ok). */
+  failedRows?: number;
   error?: string;
 }
 
@@ -78,6 +80,7 @@ export async function runDiscogsSync(
 
   let upserted = 0;
   let softDeleted = 0;
+  let failedRows = 0;
 
   onProgress?.({ phase: 'starting', collected: 0 });
 
@@ -101,8 +104,15 @@ export async function runDiscogsSync(
       collectionOk = true;
       for (let i = 0; i < collectionTracks.length; i += 100) {
         const chunk = collectionTracks.slice(i, i + 100);
-        await upsertTracks(ownerKey, chunk);
-        upserted += chunk.length;
+        // upsertTracks throws when a chunk could not be saved (after its own
+        // retry). One bad chunk must not abandon the rest of the page run.
+        try {
+          await upsertTracks(ownerKey, chunk);
+          upserted += chunk.length;
+        } catch (e) {
+          failedRows += chunk.length;
+          console.error('collection chunk not saved', e);
+        }
         onProgress?.({ phase: 'collection', collected: upserted });
       }
     } catch (e) {
@@ -122,8 +132,15 @@ export async function runDiscogsSync(
       wantlistOk = true;
       for (let i = 0; i < wantlistTracks.length; i += 100) {
         const chunk = wantlistTracks.slice(i, i + 100);
-        await upsertTracks(ownerKey, chunk);
-        upserted += chunk.length;
+        // upsertTracks throws when a chunk could not be saved (after its own
+        // retry). One bad chunk must not abandon the rest of the page run.
+        try {
+          await upsertTracks(ownerKey, chunk);
+          upserted += chunk.length;
+        } catch (e) {
+          failedRows += chunk.length;
+          console.error('wantlist chunk not saved', e);
+        }
         onProgress?.({ phase: 'wantlist', collected: upserted });
       }
     } catch (e) {
@@ -164,7 +181,7 @@ export async function runDiscogsSync(
     await callDiscogsApi(session, username, 'stamp_sync');
 
     onProgress?.({ phase: 'done', collected: upserted });
-    return { ok: true, upserted, softDeleted };
+    return { ok: true, upserted, softDeleted, failedRows };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'sync_failed';
     onProgress?.({ phase: 'error', collected: upserted, message });

@@ -9,8 +9,8 @@ import type { MarketplaceStats } from '@/types/extension';
  */
 export type { MarketplaceStats };
 
-/** Minimum gap between outbound marketplace-stats requests (ms). */
-const REQUEST_INTERVAL_MS = 1000;
+/** Local gap between drain steps (ms). Pacing is enforced by the shared queue, so none is needed here. */
+const REQUEST_INTERVAL_MS = 0;
 
 /**
  * Batches Discogs marketplace price lookups for a list of releases (e.g. the
@@ -21,9 +21,10 @@ const REQUEST_INTERVAL_MS = 1000;
  * - `requestPrices(ids)` enqueues the given release IDs. Already-fetched and
  *   already-queued IDs are deduped, so it can be called on every render / scroll
  *   without re-fetching.
- * - The queue is drained one request at a time with a ~1 request/second throttle
- *   (see {@link REQUEST_INTERVAL_MS}) to respect Discogs rate limits. Underlying
- *   fetches go through `useMarketplace().getMarketplaceStats`, which also caches.
+ * - The queue is drained one request at a time (see {@link REQUEST_INTERVAL_MS}).
+ *   Real rate-limit pacing, backoff and priorities live in `src/lib/discogsPublic.ts`;
+ *   underlying fetches go through `useMarketplace().getMarketplaceStats` (which
+ *   also caches) and from there through that shared queue at 'low' priority.
  * - Resolved prices are stored in a ref-backed map and a version counter is
  *   bumped so consuming components re-render and re-read via `getPriceForRelease`.
  * - `getPriceForRelease(id)` returns the cached {@link MarketplaceStats} or
