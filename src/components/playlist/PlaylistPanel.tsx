@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Track } from '@/types/track';
 import {
   Music, Heart, ShoppingCart, Disc3, User, Ban, Search, X,
@@ -14,10 +13,11 @@ import {
   EMPTY_FACETS, FACET_KEYS, countSelected, facetOptions, filterTracks, formatRuntime,
   parseSearchTerms, type FacetKey, type FacetSelections,
 } from '@/lib/facets';
-import { FacetRail, type PickerTarget, type SortKey } from './playlist/FacetRail';
-import { FacetPicker } from './playlist/FacetPicker';
-import { PlaylistEditor } from './playlist/PlaylistEditor';
-import { SourceType } from './SourceFilters';
+import { getTrackDragData, hasTrackDragData, setTrackDragData } from '@/lib/dnd';
+import { FacetRail, type PickerTarget, type SortKey } from './FacetRail';
+import { FacetPicker } from './FacetPicker';
+import { PlaylistEditor } from './PlaylistEditor';
+import { SourceType } from '../SourceFilters';
 
 /** How long the Undo bar stays up. */
 const UNDO_MS = 6000;
@@ -38,9 +38,25 @@ function sortValue(track: Track, key: SortKey): string | number {
 const ROW_HEIGHT_TIGHT = 44;
 const ROW_HEIGHT_NORMAL = 61;
 
-interface MobilePlaylistSheetProps {
-  isOpen: boolean;
-  onClose: () => void;
+export interface PlaylistPanelProps {
+  /** 'sheet' = the phone's slide-in panel; 'docked' = a permanent desktop pane. */
+  variant?: 'sheet' | 'docked';
+  /** Only meaningful in a sheet; a docked pane is always open. */
+  isOpen?: boolean;
+  /** Called after a track is picked or a playlist is started (a sheet closes; a pane does nothing). */
+  onClose?: () => void;
+  /** Tab a pane starts on. */
+  initialTab?: 'queue' | 'playlists';
+  /** Wraps the title: the sheet passes Radix's SheetTitle (required for a11y); a pane uses a plain h2. */
+  renderTitle?: (children: ReactNode, className: string) => ReactNode;
+  /** Desktop: a playlist open in a neighbouring pane. The row + adds straight to it. */
+  quickAddPlaylistId?: string | null;
+  /** Reports which playlist this panel has open in its editor (null when none). */
+  onOpenPlaylistChange?: (playlistId: string | null) => void;
+  /** Extra per-row controls, rendered before the + (the decks' A / B load buttons). */
+  rowActions?: (track: Track) => ReactNode;
+  /** Replace the active sources in one go (the All / Collection / Wantlist switch). */
+  onSetSources?: (sources: SourceType[]) => void;
   playlist: Track[];
   currentIndex: number;
   onSelectTrack: (index: number) => void;
@@ -73,9 +89,16 @@ interface MobilePlaylistSheetProps {
   onSetPlaylistTracks?: (playlistId: string, trackIds: string[]) => void;
 }
 
-export function MobilePlaylistSheet({
-  isOpen,
+export const PlaylistPanel = memo(function PlaylistPanel({
+  variant = 'sheet',
+  isOpen = true,
   onClose,
+  initialTab = 'queue',
+  renderTitle,
+  quickAddPlaylistId = null,
+  onOpenPlaylistChange,
+  rowActions,
+  onSetSources,
   playlist,
   currentIndex,
   onSelectTrack,
@@ -101,8 +124,10 @@ export function MobilePlaylistSheet({
   onRemoveTrackFromPlaylist,
   onMoveTrackInPlaylist,
   onSetPlaylistTracks,
-}: MobilePlaylistSheetProps) {
-  const [tab, setTab] = useState<'queue' | 'playlists'>('queue');
+}: PlaylistPanelProps) {
+  const isDocked = variant === 'docked';
+  const [tab, setTab] = useState<'queue' | 'playlists'>(initialTab);
+  const [dropActive, setDropActive] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('none');
@@ -235,7 +260,7 @@ export function MobilePlaylistSheet({
     const index = indexById.get(track.id);
     if (index === undefined) return;
     onSelectTrack(index);
-    onClose();
+    onClose?.();
   };
 
   const getSourceIcon = (source: string) => {
@@ -318,22 +343,82 @@ export function MobilePlaylistSheet({
     }
   };
 
+  const titleWrap = renderTitle
+    ?? ((children: ReactNode, className: string) => <h2 className={className}>{children}</h2>);
+
+  // The All / Collection / Wantlist switch. Counts come from the library, not
+  // the queue, so a source that is switched off still shows how much it holds.
+  const sourceCounts = useMemo(() => {
+    let collection = 0;
+    let wantlist = 0;
+    for (const t of library) {
+      if (t.source === 'collection') collection++;
+      else if (t.source === 'wantlist') wantlist++;
+    }
+    return { all: collection + wantlist, collection, wantlist };
+  }, [library]);
+  const sourceMode: 'all' | SourceType =
+    !activeSources || activeSources.length !== 1 ? 'all' : activeSources[0];
+  const setSourceMode = (mode: 'all' | SourceType) => {
+    const wanted: SourceType[] = mode === 'all' ? ['collection', 'wantlist'] : [mode];
+    if (onSetSources) { onSetSources(wanted); return; }
+    // Fallback for callers that only offer a toggle: switch on before off,
+    // because the toggle refuses to leave zero sources active.
+    const current = activeSources ?? [];
+    for (const src of wanted) if (!current.includes(src)) onToggleSource?.(src);
+    for (const src of current) if (!wanted.includes(src)) onToggleSource?.(src);
+  };
+
+  // Desktop quick-add: a playlist open in the pane next door.
+  const quickAddPlaylist = quickAddPlaylistId
+    ? userPlaylists.find((p) => p.id === quickAddPlaylistId) || null
+    : null;
+  const quickAddIds = useMemo(
+    () => new Set(quickAddPlaylist ? quickAddPlaylist.trackIds : []),
+    [quickAddPlaylist],
+  );
+
+  useEffect(() => {
+    onOpenPlaylistChange?.(tab === 'playlists' && openPlaylist ? openPlaylist.id : null);
+  }, [onOpenPlaylistChange, tab, openPlaylist]);
+  useEffect(() => () => onOpenPlaylistChange?.(null), [onOpenPlaylistChange]);
+
+  /** Drop a dragged track onto a playlist (desktop panes). */
+  const dropHandlers = (playlistId: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!hasTrackDragData(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      setDropActive(playlistId);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropActive(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      const trackId = getTrackDragData(e);
+      setDropActive(null);
+      if (!trackId) return;
+      e.preventDefault();
+      const target = userPlaylists.find((pl) => pl.id === playlistId);
+      if (!target || target.trackIds.includes(trackId)) return;
+      setNotice(null);
+      onAddTrackToPlaylist?.(playlistId, trackId);
+      const title = libraryById.get(trackId)?.title;
+      showNotice(`Added ${title ? `“${title}”` : 'track'} to ${target.name}`);
+    },
+  });
+
   const pickerOpen = tab === 'queue' && pickerTarget !== null;
   const hasQuery = searchTerms.length > 0 || activeFacetCount > 0;
   const canSave = !!onCreatePlaylist && hasQuery && sortedPlaylist.length > 0;
 
   return (
-    <Sheet open={isOpen} onOpenChange={onClose}>
-      <SheetContent
-        side="right"
-        className="w-[320px] sm:w-[380px] p-0 flex flex-col"
-        onOpenAutoFocus={e => e.preventDefault()}
-      >
-        <SheetHeader className="px-4 pt-4 pb-2 border-b border-border shrink-0">
+    <div className="relative flex flex-col h-full min-h-0 min-w-0 bg-background">
+        <div className={`px-4 pb-2 border-b border-border shrink-0 text-left ${isDocked ? 'pt-3' : 'pt-4'}`}>
           {/* Panel title: the UI sans, small, heavy and in the theme colour —
               not the serif display face the global h2 rule would apply. */}
-          <SheetTitle className="flex items-center gap-2 font-sans text-sm font-bold uppercase tracking-[0.14em] text-primary">
-            {tab === 'playlists' ? (
+          {titleWrap(
+            tab === 'playlists' ? (
               <>
                 <ListMusic className="w-4 h-4 text-primary" />
                 Playlists
@@ -348,8 +433,9 @@ export function MobilePlaylistSheet({
                 <Music className="w-4 h-4 text-primary" />
                 Up Next
               </>
-            )}
-          </SheetTitle>
+            ),
+            'flex items-center gap-2 pr-8 font-sans text-sm font-bold uppercase tracking-[0.14em] text-primary',
+          )}
           {/* Track count + user info. Queue stats are meaningless while the
               Playlists tab is open, so they're hidden there rather than
               reporting the queue's numbers under a playlist heading. */}
@@ -395,7 +481,7 @@ export function MobilePlaylistSheet({
               </button>
             ))}
           </div>
-        </SheetHeader>
+        </div>
 
         {pickerOpen ? (
           /* ─────────── Facet / sort picker — takes over the panel body ─────────── */
@@ -441,6 +527,38 @@ export function MobilePlaylistSheet({
             {/* Search, then ONE rail of chips. The rail scrolls sideways and
                 never wraps; applied filters sit on one more row beneath it. */}
             <div className="px-4 py-2 border-b border-border/60 shrink-0 space-y-2">
+              {/* Collection / Wantlist — the first thing in the panel, full
+                  width, with counts. Hidden while a playlist is playing: the
+                  queue is that playlist then, whatever its tracks' sources. */}
+              {showSourceFilter && !activePlaylist && (
+                <div role="group" aria-label="Show tracks from" className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-muted/50">
+                  {([
+                    ['all', 'All', sourceCounts.all],
+                    ['collection', '◎ Collection', sourceCounts.collection],
+                    ['wantlist', '♡ Wantlist', sourceCounts.wantlist],
+                  ] as const).map(([mode, label, count]) => {
+                    const active = sourceMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSourceMode(mode)}
+                        className={`h-10 rounded-lg flex flex-col items-center justify-center leading-none transition-colors ${
+                          active
+                            ? 'bg-primary text-primary-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        <span className="text-xs font-semibold">{label}</span>
+                        <span className={`text-[10px] tabular-nums pt-0.5 ${active ? 'opacity-80' : 'opacity-60'}`}>
+                          {count.toLocaleString()}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <div className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 h-10">
                 <Search className="w-4 h-4 text-muted-foreground shrink-0" />
                 <input
@@ -471,29 +589,6 @@ export function MobilePlaylistSheet({
                   setFacetSelections((prev) => ({ ...prev, [facet]: prev[facet].filter((v) => v !== value) }))
                 }
                 onClearAll={() => setFacetSelections(EMPTY_FACETS)}
-                railEnd={showSourceFilter ? (
-                  <>
-                    <div className="w-px bg-border mx-0.5 self-stretch shrink-0" />
-                    {(['collection', 'wantlist'] as const).map((src) => {
-                      const active = activeSources!.includes(src);
-                      return (
-                        <button
-                          key={src}
-                          type="button"
-                          onClick={() => onToggleSource?.(src)}
-                          aria-pressed={active}
-                          className={`shrink-0 inline-flex items-center gap-1 h-8 px-3 rounded-full text-xs border transition-colors ${
-                            active
-                              ? 'bg-primary/15 text-primary border-primary'
-                              : 'bg-muted text-muted-foreground/50 border-transparent line-through'
-                          }`}
-                        >
-                          {src === 'collection' ? '◎' : '♡'} {src.charAt(0).toUpperCase() + src.slice(1)}
-                        </button>
-                      );
-                    })}
-                  </>
-                ) : undefined}
                 appliedEnd={canSave && !saveOpen ? (
                   <button
                     type="button"
@@ -588,6 +683,8 @@ export function MobilePlaylistSheet({
                         }}
                       >
                         <div
+                          draggable={isDocked || undefined}
+                          onDragStart={isDocked ? (e) => setTrackDragData(e, track.id) : undefined}
                           className={`w-full flex items-center gap-2.5 pl-4 pr-2 ${entryPadding} transition-colors ${
                             isCurrent
                               ? 'bg-primary/10 border-l-2 border-primary'
@@ -660,9 +757,32 @@ export function MobilePlaylistSheet({
                             {getSourceIcon(track.source)}
                           </div>
 
-                          {/* Add to a playlist. Editing the playing playlist
-                              happens in its editor, not here. */}
-                          {onAddTrackToPlaylist && (
+                          {rowActions?.(track)}
+
+                          {/* Add to a playlist. With a playlist open in the
+                              pane next door (desktop) the + adds straight to
+                              it; otherwise it opens the inline picker. Editing
+                              the playing playlist happens in its editor. */}
+                          {onAddTrackToPlaylist && quickAddPlaylist ? (
+                            <button
+                              onClick={() => {
+                                if (quickAddIds.has(track.id)) return;
+                                onAddTrackToPlaylist(quickAddPlaylist.id, track.id);
+                              }}
+                              disabled={quickAddIds.has(track.id)}
+                              aria-label={
+                                quickAddIds.has(track.id)
+                                  ? `${track.title} is in ${quickAddPlaylist.name}`
+                                  : `Add ${track.title} to ${quickAddPlaylist.name}`
+                              }
+                              title={quickAddIds.has(track.id) ? `In ${quickAddPlaylist.name}` : `Add to ${quickAddPlaylist.name}`}
+                              className={`shrink-0 w-9 h-9 -mr-1 flex items-center justify-center transition-colors ${
+                                quickAddIds.has(track.id) ? 'text-primary' : 'text-muted-foreground/60 hover:text-primary'
+                              }`}
+                            >
+                              {quickAddIds.has(track.id) ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                            </button>
+                          ) : onAddTrackToPlaylist ? (
                             <button
                               onClick={() => setAddingTrackId(addingTrackId === track.id ? null : track.id)}
                               aria-label={`Add ${track.title} to a playlist`}
@@ -673,7 +793,7 @@ export function MobilePlaylistSheet({
                             >
                               <Plus className="w-4 h-4" />
                             </button>
-                          )}
+                          ) : null}
                         </div>
 
                         {/* Inline playlist picker for this row */}
@@ -749,6 +869,12 @@ export function MobilePlaylistSheet({
           </>
         ) : openPlaylist ? (
           /* ─────────── One playlist: listen / edit ─────────── */
+          <div
+            className={`flex flex-col flex-1 min-h-0 ${
+              dropActive === openPlaylist.id ? 'outline outline-2 -outline-offset-2 outline-primary' : ''
+            }`}
+            {...(isDocked ? dropHandlers(openPlaylist.id) : {})}
+          >
           <PlaylistEditor
             key={openPlaylist.id}
             playlist={openPlaylist}
@@ -758,7 +884,7 @@ export function MobilePlaylistSheet({
             currentTrackId={playlist[currentIndex]?.id ?? null}
             isTight={isTight}
             onBack={() => setOpenPlaylistId(null)}
-            onPlay={(start) => { onPlayPlaylist?.(openPlaylist.id, start); onClose(); }}
+            onPlay={(start) => { onPlayPlaylist?.(openPlaylist.id, start); onClose?.(); }}
             onRename={(name) => onRenamePlaylist?.(openPlaylist.id, name)}
             onMove={(trackId, beforeId) => onMoveTrackInPlaylist?.(openPlaylist.id, trackId, beforeId)}
             onSetTracks={(ids) => onSetPlaylistTracks?.(openPlaylist.id, ids)}
@@ -772,6 +898,7 @@ export function MobilePlaylistSheet({
             onDelete={() => handleDeletePlaylist(openPlaylist)}
             showUndo={showUndo}
           />
+          </div>
         ) : (
           /* ─────────── Playlists tab: the list ─────────── */
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain" style={{ WebkitOverflowScrolling: 'touch' }}>
@@ -814,12 +941,15 @@ export function MobilePlaylistSheet({
                     return (
                       <div
                         key={p.id}
+                        {...(isDocked ? dropHandlers(p.id) : {})}
                         className={`flex items-center rounded-lg border transition-colors ${
-                          isActive ? 'border-primary bg-primary/10' : 'border-border bg-muted/30'
+                          dropActive === p.id
+                            ? 'border-primary bg-primary/20'
+                            : isActive ? 'border-primary bg-primary/10' : 'border-border bg-muted/30'
                         }`}
                       >
                         <button
-                          onClick={() => { onPlayPlaylist?.(p.id); onClose(); }}
+                          onClick={() => { onPlayPlaylist?.(p.id); onClose?.(); }}
                           disabled={resolved.length === 0}
                           aria-label={`Play ${p.name} in order`}
                           className="shrink-0 w-11 h-12 flex items-center justify-center disabled:opacity-40"
@@ -878,7 +1008,6 @@ export function MobilePlaylistSheet({
             </button>
           </div>
         )}
-      </SheetContent>
-    </Sheet>
+    </div>
   );
-}
+});

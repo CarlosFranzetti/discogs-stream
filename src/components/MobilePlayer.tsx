@@ -18,6 +18,8 @@ import { MobileTrackInfo } from './MobileTrackInfo';
 import { MobileTimeline } from './MobileTimeline';
 import { MobileTransportControls } from './MobileTransportControls';
 import { MobilePlaylistSheet } from './MobilePlaylistSheet';
+import { DesktopWorkspace, type WorkspaceMode } from './desktop/DesktopWorkspace';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { MobileTitleScreen } from './MobileTitleScreen';
 import { Track } from '@/types/track';
 import { readDiscogsCache, writeDiscogsCache } from '@/data/discogsCache';
@@ -157,6 +159,16 @@ export function MobilePlayer() {
   const [activeSources, setActiveSources] = useState<SourceType[]>(['collection', 'wantlist']);
   const [hasUserInteracted, setHasUserInteracted] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Desktop workspace (≥1024px): docked playlist views beside the player, or
+  // the two-deck mixer. The phone keeps the slide-in sheet.
+  const isDesktop = useIsDesktop();
+  const [workspaceOpen, setWorkspaceOpen] = useState(true);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('crate');
+  const decksActive = isDesktop && workspaceOpen && workspaceMode === 'decks';
+  const togglePanel = useCallback(() => {
+    if (isDesktop) setWorkspaceOpen((prev) => !prev);
+    else setSidebarOpen((prev) => !prev);
+  }, [isDesktop]);
   const [isOptionsOpen, setIsOptionsOpen] = useState(false);
   const [showReloadConfirm, setShowReloadConfirm] = useState(false);
 
@@ -301,19 +313,27 @@ export function MobilePlayer() {
     }
   }, [discogsTracks.length, setCurrentIndex, setCurrentTime, setIsPlaying, setPlaylist]);
 
+  // While the decks own the audio the single player's transport keys are off
+  // (Space would otherwise start a third stream under the mix).
+  const noop = useCallback(() => {}, []);
   useKeyboardShortcuts({
-    onTogglePlay: togglePlay,
-    onSkipPrev: skipPrev,
-    onSkipNext: skipNext,
-    onTogglePlaylist: () => setSidebarOpen(prev => !prev),
-    onToggleShuffle: toggleShuffle,
+    onTogglePlay: decksActive ? noop : togglePlay,
+    onSkipPrev: decksActive ? noop : skipPrev,
+    onSkipNext: decksActive ? noop : skipNext,
+    onTogglePlaylist: togglePanel,
+    onToggleShuffle: decksActive ? noop : toggleShuffle,
     onToggleOptions: () => setIsOptionsOpen(prev => !prev),
     onVolumeUp: () => audioController.setVolume(audioController.volume + 5),
     onVolumeDown: () => audioController.setVolume(audioController.volume - 5),
     onToggleMute: audioController.toggleMute,
-    onSkipNextRelease: skipNextRelease,
-    onSkipPrevRelease: skipPrevRelease,
+    onSkipNextRelease: decksActive ? noop : skipNextRelease,
+    onSkipPrevRelease: decksActive ? noop : skipPrevRelease,
   });
+
+  // Entering Decks hands the audio to the two decks: stop the single player.
+  useEffect(() => {
+    if (decksActive) pause();
+  }, [decksActive, pause]);
 
   // Background Verifier Hook — no quota guard; yt-dlp/Invidious run regardless of API quota
   const { isVerifying, progress: verifyProgress, triggerImmediate } = useBackgroundVerifier({
@@ -499,7 +519,10 @@ export function MobilePlayer() {
       window.clearTimeout(syncTimerRef.current);
     }
     syncTimerRef.current = window.setTimeout(() => {
-      upsertTracks(ownerKey, persistable);
+      // upsertTracks throws when rows could not be saved (it has already
+      // retried and logged). The next library change saves again, so a failed
+      // background save needs no more than not becoming an unhandled rejection.
+      upsertTracks(ownerKey, persistable).catch(() => {});
     }, 500);
     return () => {
       if (syncTimerRef.current) {
@@ -510,7 +533,18 @@ export function MobilePlayer() {
 
   // Cover art scraping notifications are handled per-track as they update
 
-  const { expandAll: expandCsvTracks } = useCsvTrackExpander();
+  const { expandAllDetailed: expandCsvTracks } = useCsvTrackExpander();
+  // Releases the auto-expander has already taken on (keyed `${source}-${releaseId}`).
+  const expandedReleaseIdsRef = useRef<Set<string>>(new Set());
+  // Failed expansions get up to three tries per session, 45s apart. Before
+  // this, a release whose Discogs lookup failed once (rate limit, blip) stayed
+  // an album-titled placeholder "track" until the next visit.
+  const expandAttemptsRef = useRef<Map<string, number>>(new Map());
+  const expandRetryTimerRef = useRef<number | null>(null);
+  const [expandRetryTick, setExpandRetryTick] = useState(0);
+  useEffect(() => () => {
+    if (expandRetryTimerRef.current) window.clearTimeout(expandRetryTimerRef.current);
+  }, []);
 
   /**
    * Expand release-level CSV tracks into individual per-track entries
@@ -524,7 +558,7 @@ export function MobilePlayer() {
       const releaseIds = new Set(releaseTracks.map((t) => t.discogsReleaseId).filter(Boolean));
       activityToast(`Expanding ${releaseIds.size} releases into individual tracks…`);
 
-      await expandCsvTracks(releaseTracks, (expandedSoFar, done, total) => {
+      const { failedReleaseIds } = await expandCsvTracks(releaseTracks, (expandedSoFar, done, total) => {
         // Replace placeholder entries with expanded track entries
         setDiscogsTracks((prev) => {
           // Remove placeholders for releases we've just expanded
@@ -551,14 +585,33 @@ export function MobilePlayer() {
           activityToast(`Expanded to individual tracks (${done} releases)`);
         }
       });
+
+      if (failedReleaseIds.length > 0) {
+        let retryable = 0;
+        for (const releaseId of failedReleaseIds) {
+          const key = `${source}-${releaseId}`;
+          const attempts = (expandAttemptsRef.current.get(key) ?? 0) + 1;
+          expandAttemptsRef.current.set(key, attempts);
+          if (attempts < 3) {
+            expandedReleaseIdsRef.current.delete(key);
+            retryable++;
+          }
+        }
+        if (retryable > 0) {
+          activityToast(`${failedReleaseIds.length} releases not expanded yet — retrying shortly`);
+          if (expandRetryTimerRef.current) window.clearTimeout(expandRetryTimerRef.current);
+          expandRetryTimerRef.current = window.setTimeout(() => setExpandRetryTick((t) => t + 1), 45000);
+        }
+      }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [expandCsvTracks]
   );
 
   // Auto-expand release-level placeholders into per-track entries. Fires whenever
   // sync (or CSV) adds rows missing `discogsTrackPosition`. Deduped by release id
   // so cached/expanded releases never re-fetch from Discogs (REQ-C7 / D-08).
-  const expandedReleaseIdsRef = useRef<Set<string>>(new Set());
+  // `expandRetryTick` re-runs it for releases whose lookup failed.
   useEffect(() => {
     if (discogsTracks.length === 0) return;
     const pending = {
@@ -576,7 +629,7 @@ export function MobilePlayer() {
     }
     if (pending.collection.length > 0) runTrackExpansion(pending.collection, 'collection');
     if (pending.wantlist.length > 0) runTrackExpansion(pending.wantlist, 'wantlist');
-  }, [discogsTracks, runTrackExpansion]);
+  }, [discogsTracks, runTrackExpansion, expandRetryTick]);
 
   const handleVolumeChange = useCallback((value: number[]) => {
     audioController.setVolume(value[0]);
@@ -1110,9 +1163,13 @@ export function MobilePlayer() {
       toast.success(`Loaded ${releaseTracks.length} releases from CSV — expanding tracks…`);
 
       if (releaseTracks.length > 0) {
-        await upsertTracks(ownerKey, releaseTracks);
+        // A failed cloud save must not stop the import: the tracks are in
+        // memory and localStorage, and the debounced save retries.
+        await upsertTracks(ownerKey, releaseTracks).catch(() => {
+          toast.warning('Could not save to the cloud yet — will retry in the background');
+        });
         triggerImmediate();
-        // Background: expand each release into individual tracks (1 req/sec)
+        // Background: expand each release into individual tracks
         runTrackExpansion(releaseTracks, 'collection');
       }
     } catch (error) {
@@ -1129,9 +1186,13 @@ export function MobilePlayer() {
       toast.success(`Loaded ${releaseTracks.length} releases from CSV — expanding tracks…`);
 
       if (releaseTracks.length > 0) {
-        await upsertTracks(ownerKey, releaseTracks);
+        // A failed cloud save must not stop the import: the tracks are in
+        // memory and localStorage, and the debounced save retries.
+        await upsertTracks(ownerKey, releaseTracks).catch(() => {
+          toast.warning('Could not save to the cloud yet — will retry in the background');
+        });
         triggerImmediate();
-        // Background: expand each release into individual tracks (1 req/sec)
+        // Background: expand each release into individual tracks
         runTrackExpansion(releaseTracks, 'wantlist');
       }
     } catch (error) {
@@ -1155,6 +1216,83 @@ export function MobilePlayer() {
     clearWantlist();
     setDiscogsTracks(prev => prev.filter(t => t.source !== 'wantlist'));
   };
+
+  // Decks: find a playable video for a track that has none yet, and keep it
+  // (the same patch the single player applies), so loading a deck also
+  // resolves the track for everything else.
+  const resolveVideoIdForDeck = useCallback(async (track: Track, failedIds: string[] = []): Promise<string | null> => {
+    const usable = (id?: string | null): id is string => !!id && !failedIds.includes(id);
+    if (usable(track.youtubeId)) return track.youtubeId;
+    try {
+      // A deck found the saved video unplayable: the cached alternate first
+      // (free), then a forced re-search, the same order the single player uses.
+      const cachedAlt = (track.youtubeCandidates || []).find(usable);
+      if (cachedAlt) {
+        applyTrackPatch(track.id, { youtubeId: cachedAlt, workingStatus: 'working' });
+        return cachedAlt;
+      }
+      if (failedIds.length === 0) {
+        const media = await resolveMediaForTrack(track);
+        if (media.provider === 'youtube' && 'youtubeId' in media && usable(media.youtubeId)) {
+          applyTrackPatch(track.id, {
+            youtubeId: media.youtubeId,
+            youtubeCandidates: media.youtubeCandidates,
+            workingStatus: 'working',
+          });
+          return media.youtubeId;
+        }
+      }
+      const found = await searchForVideo(track, failedIds.length > 0 ? { force: true, maxResults: 8 } : undefined);
+      if (usable(found)) {
+        applyTrackPatch(track.id, { youtubeId: found, workingStatus: 'working' });
+        return found;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }, [resolveMediaForTrack, searchForVideo, applyTrackPatch]);
+
+  // One set of props for the playlist panel, wherever it is shown: the
+  // phone's sheet, or each docked view of the desktop workspace. Memoised so
+  // the panel (itself memoised) does not re-render on every playback tick.
+  const exitPlaylist = useCallback(() => setActivePlaylistId(null), []);
+  const discogsUsername = credentials?.username;
+  const userEmail = user?.email;
+  const panelProps = useMemo(() => ({
+    playlist,
+    currentIndex,
+    onSelectTrack: selectTrack,
+    isDiscogsAuthenticated: isAuthenticated,
+    discogsUsername,
+    onDisconnectDiscogs: logout,
+    isUserLoggedIn,
+    userEmail,
+    onSignOut: signOut,
+    activeSources,
+    onToggleSource: handleToggleSource,
+    onSetSources: setActiveSources,
+    availableSources,
+    userPlaylists,
+    activePlaylistId,
+    libraryTracks: verifiedTracks,
+    onPlayPlaylist: handlePlayPlaylist,
+    onExitPlaylist: exitPlaylist,
+    onCreatePlaylist: createPlaylist,
+    onDeletePlaylist: deletePlaylist,
+    onRestorePlaylist: restorePlaylist,
+    onRenamePlaylist: renamePlaylist,
+    onAddTrackToPlaylist: addTrackToPlaylist,
+    onRemoveTrackFromPlaylist: removeTrackFromPlaylist,
+    onMoveTrackInPlaylist: moveTrackById,
+    onSetPlaylistTracks: setPlaylistTracks,
+  }), [
+    playlist, currentIndex, selectTrack, isAuthenticated, discogsUsername, logout, isUserLoggedIn,
+    userEmail, signOut, activeSources, handleToggleSource, availableSources, userPlaylists,
+    activePlaylistId, verifiedTracks, handlePlayPlaylist, exitPlaylist, createPlaylist, deletePlaylist,
+    restorePlaylist, renamePlaylist, addTrackToPlaylist, removeTrackFromPlaylist, moveTrackById,
+    setPlaylistTracks,
+  ]);
 
   // Loading states
   if (isAuthenticating) {
@@ -1226,8 +1364,15 @@ export function MobilePlayer() {
 
   // Main player view
   return (
-    <div className="flex flex-col h-screen bg-background overflow-hidden">
-      <div className="flex flex-col flex-1 safe-area overflow-hidden min-w-0 max-w-[440px] mx-auto w-full">
+    <div
+      className="flex flex-col lg:flex-row h-screen bg-background overflow-hidden"
+      data-desktop-workspace={isDesktop && workspaceOpen ? '' : undefined}
+    >
+      <div
+        className={`flex flex-col flex-1 safe-area overflow-hidden min-w-0 max-w-[440px] mx-auto w-full ${
+          isDesktop && workspaceOpen ? 'lg:mx-0 lg:flex-none lg:w-[420px] lg:border-r lg:border-border' : ''
+        } ${decksActive ? 'lg:hidden' : ''}`}
+      >
       {/* Header */}
       <header className="flex items-center justify-between px-3 sm:px-4 py-2 border-b border-border shrink-0 gap-2">
         {/* Logo — Option A: Vinyl aesthetic. Click to return to onboarding. */}
@@ -1294,8 +1439,10 @@ export function MobilePlayer() {
             onReloadWantlist={() => reloadSource('wantlist')}
           />
           <button
-            onClick={() => setSidebarOpen(prev => !prev)}
-            className="p-1.5 sm:p-2 text-muted-foreground hover:text-foreground"
+            onClick={togglePanel}
+            aria-label={isDesktop ? (workspaceOpen ? 'Hide playlist views' : 'Show playlist views') : 'Open playlist'}
+            aria-pressed={isDesktop ? workspaceOpen : undefined}
+            className="w-10 h-10 flex items-center justify-center text-muted-foreground hover:text-foreground"
           >
             <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
@@ -1464,37 +1611,26 @@ export function MobilePlayer() {
         </div>
       )}
 
-      {/* Playlist sheet */}
-      <MobilePlaylistSheet
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        playlist={playlist}
-        currentIndex={currentIndex}
-        onSelectTrack={selectTrack}
-        isDiscogsAuthenticated={isAuthenticated}
-        discogsUsername={credentials?.username}
-        onDisconnectDiscogs={logout}
-        isUserLoggedIn={isUserLoggedIn}
-        userEmail={user?.email}
-        onSignOut={signOut}
-        activeSources={activeSources}
-        onToggleSource={handleToggleSource}
-        availableSources={availableSources}
-        userPlaylists={userPlaylists}
-        activePlaylistId={activePlaylistId}
-        libraryTracks={verifiedTracks}
-        onPlayPlaylist={handlePlayPlaylist}
-        onExitPlaylist={() => setActivePlaylistId(null)}
-        onCreatePlaylist={(name, trackIds) => createPlaylist(name, trackIds)}
-        onDeletePlaylist={deletePlaylist}
-        onRestorePlaylist={restorePlaylist}
-        onRenamePlaylist={renamePlaylist}
-        onAddTrackToPlaylist={addTrackToPlaylist}
-        onRemoveTrackFromPlaylist={removeTrackFromPlaylist}
-        onMoveTrackInPlaylist={moveTrackById}
-        onSetPlaylistTracks={setPlaylistTracks}
-      />
+      {/* Playlist sheet — the phone's panel. Desktop docks the same panel
+          in the workspace instead. */}
+      {!isDesktop && (
+        <MobilePlaylistSheet
+          isOpen={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          {...panelProps}
+        />
+      )}
       </div>{/* end player column */}
+
+      {isDesktop && workspaceOpen && (
+        <DesktopWorkspace
+          panel={panelProps}
+          mode={workspaceMode}
+          onModeChange={setWorkspaceMode}
+          library={verifiedTracks}
+          resolveVideoId={resolveVideoIdForDeck}
+        />
+      )}
     </div>
   );
 }
