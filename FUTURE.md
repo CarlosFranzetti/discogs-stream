@@ -4,7 +4,7 @@ Everything forward-looking. Current state is in `memorystate.md`; finished work 
 
 ## Now
 
-Mobile UX audit backlog (tracked in the roadmap as Phase F). A read-only audit found these; only M1 is fixed.
+Mobile UX audit backlog (tracked in the roadmap as Phase F). A read-only audit found these; only M1 is fixed (M3 partly).
 
 ### HIGH
 - [ ] H1 Settings dialog cannot scroll and can become unclosable on small phones: needs a max-height and inner scroll. `src/components/SettingsDialog.tsx`, `src/components/ui/dialog.tsx`
@@ -14,7 +14,8 @@ Mobile UX audit backlog (tracked in the roadmap as Phase F). A read-only audit f
 - [x] M1 (fixed 2026-11-21) Title screen is `h-screen overflow-hidden` with no scroll child; rows fall below the fold on small phones. `src/components/MobileTitleScreen.tsx`
 - [ ] M2 No `overscroll-behavior` on html/body: page bounce and pull-to-refresh can reload the page and kill playback. `src/index.css`
 - [ ] M3 Tap targets well under 40px: transport row (20-28px), header menu button (28px, no aria-label), dialog close (16px), settings pills and buttons, title-screen clear-CSV X (12px). `MobileTransportControls.tsx`, `MobilePlayer.tsx`, `ui/dialog.tsx`, `SettingsDialog.tsx`, `MobileTitleScreen.tsx`
-  - Note 2026-11-21: the playlist panel's own tap targets were enlarged (36-44px) in the second pass, so that part is addressed. The transport row, header menu button, dialog close and settings controls are not.
+  - Note 2026-11-21: the playlist panel's own tap targets were enlarged (36-44px) in the second pass, so that part is addressed. The transport row, dialog close and settings controls are not.
+  - Note 2026-11-30: the header menu button now has an aria-label and a 40px target (on branch `9719e15`, not merged).
 - [ ] M4 Rewind/fast-forward broken on touch: double-fires (touchstart plus mousedown), hold does not scan (stale closure), and it is dead in direct-audio mode (goes through the iframe-only seek). `MobileTransportControls.tsx`, `MobilePlayer.tsx`
 - [ ] M5 Timeline touch seeking lacks `touch-action: none` and a `touchcancel` handler (listener can stick). `src/components/MobileTimeline.tsx`
 - [ ] M6 "Start Listening" unmounts and rebuilds the preloaded YouTube player (different root element types in the two branches). `src/components/MobilePlayer.tsx`
@@ -37,7 +38,7 @@ Title screen: done 2026-11-21 — the main block Carlos approved (connect card, 
 
 **Order of work**: see "Release order" at the top of the Roadmap.
 
-Done 2026-11-21 (playlist-panel second pass, not yet merged): the filter redesign and the playlist editor redesign below. Step 1 of the old order, "playlist panel second pass", is finished; what remains before Decks is merge, verify direct audio, and the mobile audit backlog.
+Done 2026-11-21 (playlist-panel second pass, merged 2026-11-30 as `71a555a`): the filter redesign and the playlist editor redesign below. Direct audio was answered 2026-11-30 (it does not work); what remains is the new branch work (merge and verify), real-device checks, and the mobile audit backlog.
 
 ### Playlist filter redesign — decided and built (2026-11-21)
 Carlos chose option A, "one rail, one picker". Built in the playlist-panel second pass; full research in [docs/research/filters.md](docs/research/filters.md).
@@ -45,7 +46,7 @@ Carlos chose option A, "one rail, one picker". Built in the playlist-panel secon
 - One horizontally scrolling, never-wrapping row of chips: Sort, each facet with two or more values in the queue, then the Collection / Wantlist source toggles. Applied filters sit in a second single row as removable chips, with "Clear all" and a "Save N as playlist" chip.
 - Tapping a facet replaces the panel body with a picker (no second sheet): draft selection, a search field for facets with more than 8 values, counts that ignore values returning nothing, and an apply button that states the result count. No cap on values; the picker scrolls and searches.
 - Logic lives in `src/lib/facets.ts`; UI in `src/components/playlist/FacetRail.tsx` and `FacetPicker.tsx`.
-- Not yet tried on a real iPhone (see `memorystate.md`).
+- Live since 2026-11-30. Not yet tried on a real iPhone (see `memorystate.md`).
 
 ### Playlist editor redesign — decided and built (2026-11-21)
 Carlos chose option A, "explicit Edit mode", plus two things from option C: the running set length and "Move to position…". Built in the playlist-panel second pass; full research in [docs/research/playlist-editors.md](docs/research/playlist-editors.md).
@@ -54,12 +55,14 @@ Carlos chose option A, "explicit Edit mode", plus two things from option C: the 
 - Play in the playlist's own order: `usePlayer` takes an `orderedContextKey` option, so a hand-ordered playlist is not re-sorted by `sortSequential`.
 - BPM and key columns (option C) were not built; see the ideas list.
 
-### Verify direct audio in production
-The reworked `invidious-audio` (races the vetted Invidious list then Piped within about 8s, prefers m4a) and `yt-dlp-audio` (501 `yt_dlp_unavailable` on Supabase) are in `c980540`; the client probe timeout is 9s. Not verified in production because the dev sandbox has no egress. After merge and the CI deploy: play a few tracks, confirm the `<audio>` engine takes over from the iframe, and confirm the pitch fader becomes active. If it never engages, the instance lists are the first suspect (they have rotted twice, see HISTORY 2026-07-18 and 2026-07-20).
+### Direct audio in production — answered 2026-11-30: it does not work
+The reworked `invidious-audio` (races the vetted Invidious list then Piped within about 8s, prefers m4a) and `yt-dlp-audio` (501 `yt_dlp_unavailable` on Supabase) were deployed by CI on the merge (both v9). Production logs of 2026-11-30 00:03 UTC: every `invidious-audio` call returned 502. Instance failures: yewtu.be 403, inv.nadeko.net 403, invidious.nerdvpn.de 403, invidious.f5.si 530, iv.melmac.space TLS certificate mismatch, pipedapi.adminforge.de 403, api.piped.private.coffee 500, pipedapi.reallyaweso.me 502. `yt-dlp-audio` returns 501 as designed.
+
+Consequence: the `<audio>` engine never engages, the pitch fader stays inactive, and the client disables the probe after three failures per session. Public instances have rotted before (HISTORY 2026-07-18, 2026-07-20) and all of them fail now. The only route identified so far is a self-hosted yt-dlp or Invidious; see roadmap item A6.
 
 ## Decks mode (desktop)
 
-Spec stub. Requested by Carlos on 2026-11-21; planned, not built.
+Requested by Carlos on 2026-11-21. v1 built 2026-11-30 on the YouTube iframe engine (commit `9719e15`, not merged); see Phase G for what exists and what is missing.
 
 - Desktop-only mode with two turntables and a mixer.
 - Per-deck pitch.
@@ -92,43 +95,49 @@ Architecture, from [docs/research/decks.md](docs/research/decks.md):
 - Trackpad: two-finger scroll over the platter **rim** (outer ~20% of the radius) = nudge; click-drag on the platter **top** = hold and scrub, mapping rotation to time (v1 seeks on release; true scratch is v2). Pinch arrives as `wheel` with `ctrlKey` and is ignored. Pitch fader: drag, double-click to reset.
 - **v1 (both engines where possible):** two decks, mixer, platters, cue, load-from-library, pitch + nudge on `<audio>` decks.
 - **v2 (only if streams can be fetched with CORS):** decode to an `AudioBuffer` (about 85 MB per four-minute stereo deck) for real scratch, EQ, and BPM detection for beat-matching.
-- **Blocked on:** proving direct audio in production (see above). If it does not engage, Decks ships as a volume-only mixer and the pitch work waits.
+- **Blocked on:** a working direct-stream source. Direct audio does not work in production (see above), so Decks v1 is a volume mixer on two hidden YouTube players with the pitch fader drawn but locked. Real pitch, nudge-by-rate and scratch wait until a direct-stream source exists (roadmap A6).
 
 Unverified: YouTube's terms on two overlapping embedded players; reverse playback (`playbackRate < 0`) outside Safari; how other browser DJ tools handle pitch on YouTube sources.
 
 ## Roadmap
 
-Status as of 2026-11-29. This is the single list of everything planned, in progress or done; the sections above hold the detail for the items they are linked from. "Done" items cite the commit or date; details are in `docs/HISTORY.md`.
+Status as of 2026-11-30. This is the single list of everything planned, in progress or done; the sections above hold the detail for the items they are linked from. "Done" items cite the commit or date; details are in `docs/HISTORY.md`.
 
 **Release order** (what happens next, in order)
-1. R1 Merge `claude/check-out-jkrunj` to master. Ships to production: the virtualized playlist and search (`0e24a87`), demo crate, `/links` page and direct-audio rework (`c980540`), title-screen tidy (`796d4cf`), and the filter rail, playlist editor and play-in-order (`763e32a`, `815caef`). CI deploys `invidious-audio` and `yt-dlp-audio`. Waiting on Carlos's go-ahead.
-2. R2 On a real iPhone, after the merge: drag reorder in the editor, the facet picker with the keyboard open, a playlist played in order from start to end.
-3. R3 Verify direct audio in production (gate for G2 onward; see "Verify direct audio in production").
-4. Phase F, HIGH items first.
-5. Phase G v1, then v2 if R3 allows it.
-6. Sync and install: B9, M7 / D3, then B5.
+1. R0 Merge `claude/check-out-jkrunj` (`bd55352`, `9719e15`) to master, then check the function logs for the Discogs fixes: `discogs-public` should log 429 / 502 instead of 500, and any `track-cache ... db_error:` line names the real cause if it recurs. CI deploys `discogs-public` and `track-cache` on the merge. Waiting on Carlos.
+2. R2 Real-device checks: the playlist panel on a real iPhone (drag reorder in the editor, the facet picker with the keyboard open, a playlist played in order), then the desktop workspace and Decks on a real Mac with a trackpad and in Safari. No audible playback has been tested for Decks.
+3. Phase F, HIGH items first.
+4. Phase G: v1 exists on the iframe engine; the gaps are listed there. Pitch, nudge-by-rate and scratch wait on A6.
+5. Sync and install: B9, M7 / D3, then B5.
+
+Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; CI deployed `invidious-audio` and `yt-dlp-audio` v9). R3 answered 2026-11-30: direct audio does not work in production (see "Direct audio in production"); the gate for G4 failed.
 
 **Phase A — Audio engine: done (`4eed9e2`, 2026-07-17)**
-- [x] A1 Direct audio (yt-dlp/Invidious to HTML5 `<audio>`) in MobilePlayer, iframe kept as the engine that plays first. Reworked in `c980540`, production behaviour unverified.
+- [x] A1 Direct audio (yt-dlp/Invidious to HTML5 `<audio>`) in MobilePlayer, iframe kept as the engine that plays first. Reworked in `c980540`; verified 2026-11-30 not to engage in production (see A6).
 - [x] A2 Media Session API (lock-screen artwork and transport), `useMediaSession`
 - [x] A3 Candidate failover (cached `youtube2` tried before re-searching on error 150/101)
 - [x] A4 Set-length totals in the playlist sheet header
-- [x] A5 +/-8% pitch fader (`usePitch`, `preservesPitch=false`); active only on the direct engine
+- [x] A5 +/-8% pitch fader (`usePitch`, `preservesPitch=false`); active only on the direct engine, so inactive in production today
+- [ ] A6 Find a working direct-audio source. Every public Invidious and Piped instance fails (403, 530, 500, 502, TLS mismatch; see "Direct audio in production"). The only route identified so far is a self-hosted yt-dlp or Invidious that the `invidious-audio` / `yt-dlp-audio` functions can reach. Unblocks the pitch fader, B3 and Decks pitch / nudge / scratch.
 
 **Phase B — Collector surfaces**
 - [x] B1 Wantlist price badges (`useWantlistPrices`, `4eed9e2`)
-- [x] B2 Crate-digging filters (genre / label / decade / country; no style facet because styles fold into `genre` at ingest). Done 2026-07-17, merged in PR #20 (`71463b9`). Redesign done 2026-11-21 (the rail and picker, `src/lib/facets.ts`), not yet merged; see "Next".
-- [ ] B3 Cue preview mode (long-press a row for a low-volume preview stream; needs the direct engine)
+- [x] B2 Crate-digging filters (genre / label / decade / country; no style facet because styles fold into `genre` at ingest). Done 2026-07-17, merged in PR #20 (`71463b9`). Redesign done 2026-11-21 (the rail and picker, `src/lib/facets.ts`), live since 2026-11-30; see "Next".
+- [ ] B3 Cue preview mode (long-press a row for a low-volume preview stream; needs the direct engine, so blocked on A6)
 - [ ] B4 Wire the `'similar'` source end to end (extension similar-releases to playable tracks)
 - [ ] B5 Wantlist thumbs-down release-check flow. Specified 2026-07-20, deliberately not built (per Carlos). Thumbs-down on a wantlist track prompts "This will remove this track — check all tracks from this release?". On yes, queue that release's remaining tracks sequentially; if every track of the release ends up thumbs-down, remove the release from the wantlist (Discogs API delete for OAuth users, local removal for CSV). Needs release-level grouping of preferences, a confirm dialog, a sequential release playback mode, and a wantlist-remove call in `discogs-api`.
-- [x] B6 (new) User playlists: `useUserPlaylists`, localStorage, ids not copies, Queue / Playlists tabs (`0e24a87`). Editor done 2026-11-21 (rename, reorder, move to position, undo, play in order), not yet merged; see "Next".
+- [x] B6 (new) User playlists: `useUserPlaylists`, localStorage, ids not copies, Queue / Playlists tabs (`0e24a87`). Editor done 2026-11-21 (rename, reorder, move to position, undo, play in order), live since 2026-11-30; see "Next".
 - [x] B7 (new) Demo crate: 25 electro and techno records, `?demo` deep link, session-only (`c980540`)
-- [x] B8 (new) Playlist panel second pass (`763e32a`, `815caef`, not yet merged): filter rail and picker, Sort with Year and Label, save a filtered view as a playlist, playlist editor (rename, drag reorder, Move to position, add from library, delete), Undo for remove / move / delete, running set length, play in the playlist's own order, sans panel title.
+- [x] B8 (new) Playlist panel second pass (`763e32a`, `815caef`, merged 2026-11-30): filter rail and picker, Sort with Year and Label, save a filtered view as a playlist, playlist editor (rename, drag reorder, Move to position, add from library, delete), Undo for remove / move / delete, running set length, play in the playlist's own order, sans panel title.
 - [ ] B9 Playlists in Supabase (`user_playlists` table) so they follow the listener across devices. The localStorage shape already matches. Part of C1.
 - [ ] B10 Bulk select in the playlist editor (remove or move several rows at once).
 - [ ] B11 Playlist export and share: copy a playlist as text or CSV, and a shareable link. Not designed.
 - [ ] B12 BPM and key columns for the DJ-crate view. Needs data the Track model does not have; source undecided.
 - [ ] B13 Marketplace data in Now Playing (lowest / median / highest price) and actions (add to wantlist or collection, open on Discogs).
+- [x] B14 (new) Collection / Wantlist source switch (`9719e15`, not merged): the two chips at the end of the filter rail are replaced by a full-width three-way switch at the top of the queue (All / Collection / Wantlist, each with its track count; counts come from the library, so a switched-off source still shows its size). Shown only when the library has both sources and no playlist is playing. Panel prop `onSetSources`, falling back to `onToggleSource`. Driven in headless Chromium at 390×844 and on desktop with a seeded collection and wantlist; not tried on a real iPhone.
+- [x] B15 (new) Desktop workspace (`9719e15`, not merged). At 1024px and wider the player sits in a 420px left column and `DesktopWorkspace` fills the rest; the header menu button and the `P` key hide / show it. Playlist panel extracted to `src/components/playlist/PlaylistPanel.tsx`. Crate mode: one to three views side by side; build playlists by dragging a row onto a playlist row or an open editor, or with the + in another view ("+ adds to <name>"). Driven in headless Chromium (two views, quick add, drag onto an editor); not tried on a real Mac. See HISTORY 2026-11-30 and `CLAUDE.md`.
+- [x] B16 (new) Discogs load hardening (`bd55352`, not merged). Header auth and one prioritised request queue for `discogs-public` (`src/lib/discogsPublic.ts`), 429 passed through with `Retry-After`, retries of failed release expansions, `track-cache` de-duplication and error logging, `upsertTracks` that throws on lost rows. Not deployed, so unverified live: after the merge, check the function logs for 429 / 502 instead of 500 and for `track-cache ... db_error:` lines. The duplicate-`track_id` cause of the two `db_error` 500s is the likeliest, not proven.
+- [ ] B17 Desktop gaps: the title screen and Settings are still phone-width; keyboard focus order across the docked views is not reviewed; playlist-editor rows cannot be dragged to a deck or to another playlist (only queue rows are draggable).
 
 **Phase C — Unification and structure**
 - [ ] C1 Extension and PWA state bridge (crates, playlists, carts). Partly addressed: PWA user playlists exist, are localStorage-only, and use a model shaped like a future `user_playlists` table (id / name / track_ids / timestamps), so the Supabase move is a transport change. Extension crates, playlists and carts still live in a private IndexedDB (`src/lib/db.ts`); a JSON export/import is the first step.
@@ -152,16 +161,16 @@ Status as of 2026-11-29. This is the single list of everything planned, in progr
 - [ ] E3 Dedicated `SESSION_SECRET` env (remove the service-role fallback)
 - [ ] E4 Tighten the CSP once C4 is decided
 - [ ] E5 Rotate the Discogs consumer secret (brief exposure 2026-07-17; the leak is fixed). Needs Carlos.
-- [ ] E6 Code review of `0e24a87` and of the playlist-panel second pass. The review agent for `0e24a87` hit a usage limit and never finished; neither has had an independent review.
+- [ ] E6 Code review of `0e24a87` and of the playlist-panel second pass (both merged). The review agent for `0e24a87` hit a usage limit and never finished; neither has had an independent review. The two newer commits (`bd55352`, `9719e15`) have none either.
 - [ ] E7 Bring `docs/CODEBASE-FUNCTIONS.md` up to date (stale since July) or delete it.
-- [ ] E8 Component tests for the playlist panel (rail, picker, editor). Today only the pure logic and the hooks are tested; the panel was checked by driving a headless browser.
+- [ ] E8 Component tests for the playlist panel (rail, picker, editor). `PlaylistPanel.test.tsx` (7 tests, 2026-11-30) covers the panel; the facet picker and editor have no component tests.
 
 **Phase F — Mobile polish (the audit backlog under "Now")**
 - [x] F1 Title screen scrolls on short phones, footer for sign-in and install hint (M1, `796d4cf`)
 - [ ] F2 Settings dialog scrolls and can always be closed (H1)
 - [ ] F3 Player fits small phones and landscape: `h-dvh`, scrolling `main` (H2)
 - [ ] F4 No page bounce or pull-to-refresh during playback (M2)
-- [ ] F5 Tap targets of 40px or more outside the playlist panel: transport row, header menu button (also needs an aria-label), dialog close, settings controls, clear-CSV X (M3). The playlist panel part is done (B8).
+- [ ] F5 Tap targets of 40px or more outside the playlist panel: transport row, dialog close, settings controls, clear-CSV X (M3). The playlist panel part is done (B8); the header menu button now has an aria-label and a 40px target (`9719e15`, not merged).
 - [ ] F6 Rewind / fast-forward on touch, including direct-audio mode (M4)
 - [ ] F7 Timeline touch seeking: `touch-action: none`, `touchcancel` (M5)
 - [ ] F8 Keep the preloaded YouTube player across "Start Listening" (M6)
@@ -172,18 +181,19 @@ Status as of 2026-11-29. This is the single list of everything planned, in progr
 - [ ] F13 Playlist panel details noticed while testing: reopening the panel after "Play in order" lands on the editor rather than the queue; row numbers do not renumber while a drag is in flight.
 
 **Phase G — Decks mode, desktop (see "Decks mode (desktop)")**
-- [ ] G1 Gate: direct audio proven in production (R3). If it never engages, G4 and G5's nudge wait and Decks ships as a volume-only mixer.
-- [ ] G2 `Deck` abstraction over both engines (`play / pause / seek / getTime / getDuration / setRate / getRate / setVolume`); check that two `<audio>` elements and two iframes can play at once.
-- [ ] G3 `/decks` route, desktop only: two decks, load from library, cue, channel faders, constant-power crossfader with a sharp-cut option.
-- [ ] G4 Per-deck pitch fader (±8% / ±16%) on `<audio>` decks, with the fader shown locked and the reason given on iframe decks.
-- [ ] G5 Vinyl interface: spinning platters at 33⅓ rpm with a position marker; trackpad two-finger scroll on the rim = nudge, click-drag on the top = hold and scrub.
-- [ ] G6 v2, only if streams can be fetched with CORS: decoded audio for real scratch, 3-band EQ / filter, BPM detection for beat-matching.
-- [ ] G7 Open questions to settle before G3: YouTube's terms on two overlapping embedded players; reverse playback outside Safari.
+- [x] G1 Gate: direct audio proven in production. Answered 2026-11-30: the gate failed (see "Direct audio in production"). G4 is blocked; v1 ships on the iframe engine.
+- [~] G2 Two decks, started in v1 (`9719e15`, not merged), on the iframe engine only: `src/components/decks/` (`DecksView`, `DeckPanel`, `DeckControls`, `Platter`, `Mixer`, `useDeck`), `src/lib/mixer.ts` (15 tests), `src/lib/youtubeApi.ts`. Each deck has its own hidden YouTube player; load with the A / B buttons on library rows, by clicking a row (first free deck) or by dragging a row onto a deck; cue, play / pause, nudge buttons, eject; on an unplayable video (embedding disabled, removed) a deck tries up to two other uploads before showing an error. There is no `<audio>` deck. Not verified: two streams playing at once, the fallback to another upload.
+- [~] G3 Mixer and layout, started in v1: channel faders, master, crossfader with Smooth (constant power) and Cut curves; keys Q / P play, A / L cue. Entering Decks pauses the single player, hides its column and turns its transport keys off. This is a mode of the desktop workspace, not a `/decks` route. Mixer volume reached the deck's video element in headless Chromium (0.57 = master 0.8 × centre crossfade). Vertical faders in Safari are a known doubt.
+- [ ] G4 Per-deck pitch fader (±8% / ±16%). Blocked on A6. The fader is drawn but locked, with the reason shown.
+- [~] G5 Vinyl interface, started in v1: platter turns at 33⅓ rpm with a position marker; click-drag on the platter top scrubs (seeks on release); two-finger scroll on the rim nudges by small seeks. Not tried on a real trackpad. Missing: real scratch, nudge by rate.
+- [ ] G6 v2, only if streams can be fetched with CORS (needs A6 first): decoded audio for real scratch, 3-band EQ / filter, BPM detection for beat-matching.
+- [ ] G7 Open question: YouTube's terms on two overlapping embedded players; reverse playback outside Safari.
+- [ ] G8 Decks gaps found in v1: no BPM; scrub seeks on release only; the library is a single view while in Decks; decks state is lost when leaving Decks mode; small laptop heights (under about 800px) leave little room for the library under the decks. No audible playback has been tested (the sandbox's YouTube embeds all answer "Video unavailable"), so deck play, time advance, scrub and nudge seeks are unverified.
 
 **Phase H — Launch and sharing**
-- [x] H1 Link-in-bio page at `/links` (`c980540`; live after R1)
+- [x] H1 Link-in-bio page at `/links` (`c980540`; live since 2026-11-30)
 - [x] H2 Instagram story kit: three 1080×1920 frames, caption and bio line (2026-11-21; produced outside the repo, not stored in it)
-- [ ] H3 Post it: the link sticker points at `/links`, so this waits for R1.
+- [ ] H3 Post it: the link sticker points at `/links`, which is live since the 2026-11-30 merge.
 - [ ] H4 Decide whether the story frames and their source belong in the repo (for example `docs/press/`).
 
 ## Ideas parking lot
