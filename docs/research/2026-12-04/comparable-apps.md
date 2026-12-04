@@ -41,7 +41,7 @@ Every lookup in order, including dead ends. Numbers are cited as [n] below.
 | 25 | search "Spotify Web API changes November 2024 audio features removed" | search | Spotify blog and secondary guides on the removed endpoints | verified via row 26 |
 | 26 | scrape developer.spotify.com blog, 27 Nov 2024 | Spotify (primary) | "new Web API use cases will no longer be able to access or use": Related Artists, Recommendations, Audio Features, Audio Analysis, featured and category playlists, 30-second preview URLs. Affects new apps and existing apps "in development mode without a pending extension request" | verified |
 | 27 | search "Bandcamp fan collection player listen to purchases feature" | search | bandcamp.com/fans: "Unlimited streaming of your Bandcamp purchases via our iOS and Android app" | reported |
-| 28 | scrape github.com/salcido/discogs-enhancer | GitHub | Free, open source (MIT-style licence file present; not read), Chrome and Firefox. 139 stars. Latest release v3.12.1 (23 Aug 2025). Latest commit 19 Apr 2026. Badges on the README read "Users-10k". Features: block sellers, median price comparison, random item from any page, marketplace filters, currency conversion | verified |
+| 28 | scrape github.com/salcido/discogs-enhancer | GitHub | Free, open source (licence not read), Chrome and Firefox. 139 stars. Latest release v3.12.1 (23 Aug 2025). Latest commit 19 Apr 2026. Badges on the README read "Users-10k". Features: block sellers, median price comparison, random item from any page, marketplace filters, currency conversion | verified |
 | 29 | search "Gnoosic similar artists music discovery tool" | search | "Gnod is kind of a search engine for music you don't know about"; current status not checked | reported |
 | 30 | search "rateyourmusic lists feature user lists albums ranking" | search | Lists and charts; no playback | reported |
 | 31 | search "Dustygroove record store listen to samples before buying" | search | Dead end: store listings only; no preview feature found | dead end |
@@ -58,7 +58,7 @@ Every lookup in order, including dead ends. Numbers are cited as [n] below.
 3. **Discogs Player is a seller-inventory digger.** It promises 300 albums a day, wantlist matching with prices, and export as YouTube links or CSV [9]. Its one testimonial is from a DJ and is vendor-supplied. Pricing and release status are not verified.
 4. **VinylRank is the alert tool.** It emails when a wanted record is listed, searches the collection, and flags duplicates. Its site says "Get started for free" [11].
 5. **Discogs Enhancer is the only long-lived open-source option.** It is free, has 139 stars, and has had no release since 23 Aug 2025, though commits continued to 19 Apr 2026 [28]. Its features are marketplace helpers (seller block, median price comparison, currency), not listening.
-6. **BPM and key have a source problem.** VinylTagger analyses short audio snippets from SoundCloud, then iTunes, then Bandcamp [13]. Disconest relied on Spotify audio features, which Spotify removed for new apps and for apps without extended access on 27 Nov 2024 [26]. Disconest's own notice says its functions are now limited [12].
+6. **BPM and key have a source problem.** VinylTagger analyses short audio snippets from SoundCloud, then iTunes, then Bandcamp [13]. Disconest relied on Spotify audio features, which Spotify removed for new apps, and for development-mode apps without a pending extension request, on 27 Nov 2024 [26]. Disconest's own notice says its functions are now limited [12].
 7. **DJ software sets the bar for "what to play next".** Lexicon ranks tracks that mix with the current one by key, BPM and energy [19]. Mixed In Key rates energy from 1 to 10 for every track [18]. rekordbox's Related Tracks depends on every track having a tag [17], which is a setup burden to avoid.
 8. **Demand evidence is thin.** Most user sentiment here is a search excerpt or a vendor testimonial. The strongest independent signals are the r/DJs and Discogs forum requests for BPM and key [16].
 
@@ -70,7 +70,7 @@ Every lookup in order, including dead ends. Numbers are cited as [n] below.
 | Discogs Player [9] | Seller and wantlist digger; export to YouTube or CSV | Testimonials (vendor-supplied) | Not verified; beta sign-up | v1.2.1 listed; date not verified |
 | VinylRank [11] | Wantlist alerts, collection search, duplicates | "never buy twice" (vendor) | Free (vendor) | Site current |
 | VinylTagger [10, 13] | BPM, key and Camelot per track from snippets; print labels | Community votes; manual corrections (vendor) | Not verified | Guide updated 13 Oct 2026 |
-| Disconest [12] | BPM and key from Spotify data; bookmarklet | Forum thread on the tool (search excerpt, row 1) | Not verified | Limited since Spotify change |
+| Disconest [12] | BPM and key from Spotify data; bookmarklet | Reddit post "I made a tool for vinyl djs to find tempo and keys" (search excerpt, row 16 query) | Not verified | Limited since Spotify change |
 | Discogs Enhancer [28] | Marketplace helpers in Chrome and Firefox | Chrome badges about 10k users | Free, open source | Last release Aug 2025; last commit Apr 2026 |
 | Discogs Collection [14] | Catalogue, random pick, value | Discogs' own feature | Free account | Yes |
 | Lexicon DJ [19] | Playlist sort; Ghost Curator | Forum requests for key and BPM ordering | Not verified | Manual present |
@@ -139,7 +139,7 @@ Effort is a guess for this codebase: small (a day or two, existing data), medium
 4. **"Mixes well with this" ranking by key, BPM and energy.** Lexicon's Ghost Curator [19]. Medium; needs item 1 and item 5.
 5. **Energy level 1 to 10 per record, for set shape.** Mixed In Key [18]. Small if the user types it; large if derived from audio.
 6. **Camelot and BPM printed for sleeve stickers.** VinylTagger's label guide [13] and Mixed In Key's cover-art tip [18]. Small once items 1 and 2 exist.
-7. **Tracklist lookup: which DJs played this record.** 1001Tracklists [20] is the reference. Large; data access unverified.
+7. **Tracklist lookup: which DJs played this record.** 1001Tracklists [20] is the main database. Large; data access unverified.
 8. **Set plan export with runtime, BPM and key.** Combines items 1 to 3 with the existing runtime totals (PRD section 4.3). Small after items 1 to 3.
 9. **Pitch-aware key readout on the decks.** Needed once pitch works on a deck; pitch is blocked by A6. Small after A6.
 10. **Crate gap finder: which keys and tempos the crate lacks.** My inference from items 1 and 2, not seen in any tool here; demand unverified. Medium.
