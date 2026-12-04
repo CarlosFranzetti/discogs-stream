@@ -81,7 +81,7 @@ src/
 │   ├── MobilePlaylistSheet.tsx # Thin Radix sheet around PlaylistPanel (phone)
 │   ├── desktop/
 │   │   └── DesktopWorkspace.tsx # Crate mode (1-3 docked panel views) and Decks mode, at 1024px and wider
-│   ├── decks/          # Decks mode: DecksView, DeckPanel, DeckControls, Platter, Mixer, useDeck
+│   ├── decks/          # Decks mode: DecksView, DeckPanel, DeckControls, Platter, Mixer, useDeck, deckLogic (pure logic)
 │   ├── playlist/       # Playlist panel pieces
 │   │   ├── PlaylistPanel.tsx  # Virtualized panel: Queue/Playlists tabs, search, source switch, facet rail, retry UX (variant sheet | docked)
 │   │   ├── FacetRail.tsx      # One-row chip rail + applied-filter chips
@@ -116,7 +116,7 @@ src/
 │   ├── useCsvTrackExpander.ts   # Expands CSV rows into tracks via discogs-public
 │   ├── useTrackPreferences.ts   # Like/dislike persistence
 │   ├── useKeyboardShortcuts.ts  # Desktop keyboard controls
-│   ├── useIsDesktop.ts          # 1024px-and-wider check for the desktop workspace
+│   ├── useIsDesktop.ts          # Exact 1024px breakpoint (same as Tailwind lg:) for the desktop workspace
 │   ├── useSettings.ts           # localStorage app settings + change event
 │   ├── useTheme.ts              # Theme switching (see Theme Classes gotcha)
 │   └── useAuth.ts               # Supabase auth session state
@@ -126,6 +126,7 @@ src/
 │   ├── discogs.ts      # Discogs data parsing
 │   ├── csvParser.ts    # Discogs CSV parsing
 │   ├── discogsPublic.ts # Prioritised request queue for every discogs-public call
+│   ├── csvExport.ts    # CSV export (escapes quotes and leading formula characters)
 │   ├── dnd.ts          # Drag-and-drop payload helpers (MIME application/x-discogs-track)
 │   ├── mixer.ts        # Crossfader curves, platter angle, clock (Decks)
 │   ├── youtubeApi.ts   # Shared YouTube IFrame API loader
@@ -157,7 +158,7 @@ Edge-function variables are listed in `.claude/rules/edge-functions.md`.
 
 ## Testing
 
-Tests use Vitest + jsdom (`globals: true`, setup in `src/test/setup.ts`). Test files: `src/hooks/useYouTubeSearch.test.ts`, `src/hooks/usePlayer.test.ts`, `src/hooks/useUserPlaylists.test.ts`, `src/hooks/useTrackCache.test.ts`, `src/lib/csvParser.test.ts`, `src/lib/facets.test.ts`, `src/lib/discogsPublic.test.ts`, `src/lib/mixer.test.ts`, `src/components/playlist/PlaylistPanel.test.tsx`
+Tests use Vitest + jsdom (`globals: true`, setup in `src/test/setup.ts`). 20 test files (251 tests on the branch): `src/hooks/` (`useYouTubeSearch`, `usePlayer`, `useUserPlaylists`, `useTrackCache`, `useBackgroundVerifier`, `useCSVCollection`, `useCsvTrackExpander`, `useIsDesktop`), `src/lib/` (`csvParser`, `csvExport`, `facets`, `discogsPublic`, `mixer`, `youtubeApi`), `src/services/discogsSync.test.ts`, `src/components/` (`YouTubePlayer`, `MobileSeekControls`, `playlist/PlaylistPanel`, `decks/deckLogic`, `decks/useDeck`)
 
 Run specific test file:
 ```bash
