@@ -7,11 +7,7 @@ name: Deploy edge functions
 #     function directories that actually changed in that push
 #   - manual run -> deploys the space-separated names you type
 #
-# Deploys are always BY NAME, never a bare `supabase functions deploy`:
-# config.toml declares verify_jwt=false for all nine functions, but remote
-# invidious-audio and yt-dlp-audio are verify_jwt=true. A blanket deploy would
-# silently flip those two to no-JWT. Changing that is a deliberate act, not a
-# side effect of shipping an unrelated function.
+# Deploy only the selected functions, using their JWT settings in config.toml.
 
 on:
   push:
@@ -38,9 +34,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
-          fetch-depth: 2 # need the previous commit to diff against
+          fetch-depth: 0 # the previous push can be several commits behind
 
       - name: Work out which functions to deploy
         id: pick
@@ -58,7 +54,7 @@ jobs:
             # no deployable function of its own). A file directly under
             # supabase/functions/ belongs to no function and is skipped.
             FUNCS=$(git diff --name-only "$BEFORE_SHA" "$HEAD_SHA" -- 'supabase/functions/**' \
-              | awk -F/ 'NF > 3 {print $3}' | grep -v '^_shared$' | sort -u | tr '\n' ' ')
+              | awk -F/ 'NF > 3 && $3 != "_shared" {print $3}' | sort -u | tr '\n' ' ')
             if git diff --name-only "$BEFORE_SHA" "$HEAD_SHA" -- 'supabase/functions/_shared/**' | grep -q .; then
               echo "::warning::supabase/functions/_shared changed. Functions importing it are NOT redeployed automatically — run this workflow manually for each one that needs the new shared code."
             fi
@@ -75,11 +71,16 @@ jobs:
             echo "Will deploy: $FUNCS"
           fi
 
-      - name: Setup Supabase CLI
+      - name: Setup Node
         if: steps.pick.outputs.functions != ''
-        uses: supabase/setup-cli@v1
+        uses: actions/setup-node@v6
         with:
-          version: latest
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install locked Supabase CLI
+        if: steps.pick.outputs.functions != ''
+        run: npm ci --include=dev
 
       - name: Deploy
         if: steps.pick.outputs.functions != ''
@@ -103,6 +104,6 @@ jobs:
               exit 1
             fi
             echo "::group::Deploying $fn"
-            supabase functions deploy "$fn" --remote="$SUPABASE_PROJECT_REF" --yes
+            node_modules/.bin/supabase functions deploy "$fn" --project-ref="$SUPABASE_PROJECT_REF" --yes
             echo "::endgroup::"
           done

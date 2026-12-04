@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
+    // Let jsdom provide browser storage even when Node exposes its own globals.
+    execArgv: ['--no-experimental-webstorage'],
     globals: true,
     setupFiles: './src/test/setup.ts',
   },
