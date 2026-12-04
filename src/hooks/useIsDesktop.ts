@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 
-/** Width at which the desktop workspace (docked playlist views, decks) appears. */
+/**
+ * Width at which the desktop workspace (docked playlist views, decks)
+ * appears. It is the same breakpoint as Tailwind's `lg:`, which the layout's
+ * CSS uses, so the two can never disagree about which layout is showing.
+ * Crossing it only shows or hides the workspace: MobilePlayer keeps loaded
+ * decks mounted either way, so a resize or a zoom cannot cut a mix.
+ */
 export const DESKTOP_MIN_WIDTH = 1024;
 
 const QUERY = `(min-width: ${DESKTOP_MIN_WIDTH}px)`;
@@ -13,11 +19,11 @@ export function useIsDesktop(): boolean {
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia(QUERY);
-    const onChange = () => setIsDesktop(mq.matches);
+    const mql = window.matchMedia(QUERY);
+    const onChange = () => setIsDesktop(mql.matches);
     onChange();
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
   }, []);
 
   return isDesktop;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
-import { angleDeltaToSeconds, formatClock, platterAngle } from '@/lib/mixer';
+import { angleDeltaToSeconds, extrapolateTime, formatClock, platterAngle } from '@/lib/mixer';
 
 export interface PlatterProps {
   coverUrl?: string;
@@ -49,7 +49,7 @@ export function Platter({
   const rootRef = useRef<HTMLDivElement>(null);
   const discRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef({ time, at: 0 });
-  const scrubRef = useRef({ active: false, startDisc: 0, lastPointer: 0, accum: 0 });
+  const scrubRef = useRef({ active: false, pointerId: -1, startDisc: 0, lastPointer: 0, accum: 0 });
   const [zone, setZone] = useState<Zone>('none');
   const [dragging, setDragging] = useState(false);
 
@@ -64,14 +64,15 @@ export function Platter({
 
   const liveTime = useCallback(() => {
     const b = baseRef.current;
-    return b.time + (isPlaying ? (performance.now() - b.at) / 1000 : 0);
+    return isPlaying ? extrapolateTime(b.time, performance.now() - b.at) : b.time;
   }, [isPlaying]);
 
-  // Re-sync whenever the reported time changes.
+  // Re-base whenever the reported time changes or playback starts/stops, so
+  // the disc never coasts from a stale timestamp.
   useEffect(() => {
     baseRef.current = { time, at: performance.now() };
     if (!scrubRef.current.active) apply(platterAngle(time));
-  }, [time, apply]);
+  }, [time, isPlaying, apply]);
 
   // Smooth rotation between time updates.
   useEffect(() => {
@@ -81,7 +82,7 @@ export function Platter({
     const tick = () => {
       if (!scrubRef.current.active) {
         const b = baseRef.current;
-        apply(platterAngle(b.time + (performance.now() - b.at) / 1000));
+        apply(platterAngle(extrapolateTime(b.time, performance.now() - b.at)));
       }
       raf = requestAnimationFrame(tick);
     };
@@ -107,11 +108,12 @@ export function Platter({
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     const el = rootRef.current;
-    if (disabled || !el || e.button !== 0) return;
+    if (disabled || !el || e.button !== 0 || scrubRef.current.active) return;
     if (zoneAt(el, e.clientX, e.clientY) !== 'top') return;
     el.setPointerCapture(e.pointerId);
     scrubRef.current = {
       active: true,
+      pointerId: e.pointerId,
       startDisc: platterAngle(liveTime()),
       lastPointer: pointerAngle(el, e.clientX, e.clientY),
       accum: 0,
@@ -124,6 +126,7 @@ export function Platter({
     const el = rootRef.current;
     if (!el || disabled) return;
     const s = scrubRef.current;
+    if (s.active && e.pointerId !== s.pointerId) return;
     if (!s.active) {
       const z = zoneAt(el, e.clientX, e.clientY);
       if (z !== zone) setZone(z);
@@ -139,17 +142,28 @@ export function Platter({
     callbacks.current.onScrub?.(angleDeltaToSeconds(s.accum));
   };
 
-  const endScrub = (e: PointerEvent<HTMLDivElement>) => {
+  /** Ends the scrub; `commit` false abandons it without seeking. */
+  const finishScrub = (pointerId: number, commit: boolean) => {
     const s = scrubRef.current;
-    if (!s.active) return;
+    if (!s.active || pointerId !== s.pointerId) return;
     s.active = false;
     setDragging(false);
     const el = rootRef.current;
-    if (el?.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    if (el?.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
     // Snap back to the playhead; the consumer seeks, then `time` re-syncs us.
     apply(platterAngle(liveTime()));
-    callbacks.current.onScrubEnd?.(angleDeltaToSeconds(s.accum));
+    if (commit) callbacks.current.onScrubEnd?.(angleDeltaToSeconds(s.accum));
   };
+  const endScrub = (e: PointerEvent<HTMLDivElement>) => finishScrub(e.pointerId, true);
+  const abortScrub = (e: PointerEvent<HTMLDivElement>) => finishScrub(e.pointerId, false);
+
+  // A disabled platter (deck ejected or errored mid-drag) abandons the scrub.
+  useEffect(() => {
+    if (!disabled || !scrubRef.current.active) return;
+    scrubRef.current.active = false;
+    setDragging(false);
+    apply(platterAngle(baseRef.current.time));
+  }, [disabled, apply]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (disabled) return;
@@ -187,7 +201,8 @@ export function Platter({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endScrub}
-      onPointerCancel={endScrub}
+      onPointerCancel={abortScrub}
+      onLostPointerCapture={abortScrub}
       onPointerLeave={() => {
         if (!scrubRef.current.active) setZone('none');
       }}

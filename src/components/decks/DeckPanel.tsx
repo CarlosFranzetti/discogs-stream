@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { DragEvent, MouseEvent } from 'react';
+import type { DragEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react';
 import { Lock, Minus, Pause, Play, Plus } from 'lucide-react';
 import { BTN, EjectIcon, HoldButton } from './DeckControls';
 import { Platter } from './Platter';
@@ -13,6 +13,10 @@ export interface DeckPanelProps {
   api: DeckApi;
   onDropTrackId?: (trackId: string) => void;
   mirrored?: boolean;
+  /** Inline, non-blocking message for this deck (for example why a load was refused). */
+  notice?: string | null;
+  /** False while the decks are hidden: the platter stops animating. */
+  active?: boolean;
 }
 
 const PITCH_REASON =
@@ -32,10 +36,10 @@ function statusLine(state: DeckState): { text: string; error: boolean } | null {
   }
 }
 
-export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false }: DeckPanelProps) {
+export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, notice = null, active = true }: DeckPanelProps) {
   const [dragOver, setDragOver] = useState(false);
   const scrubStartRef = useRef(0);
-  const { status, track, time, duration, cue } = state;
+  const { status, track, time, duration, cue, retryable } = state;
 
   const empty = status === 'empty' || status === 'resolving';
   const inactive = empty || status === 'error';
@@ -70,10 +74,24 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false }: D
     api.seek(((e.clientX - r.left) / r.width) * duration);
   };
 
-  const onCue = () => {
-    if (playing) api.jumpToCue();
-    else api.setCue();
+  const onCueDown = (e: PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Capture is best effort; leave/cancel still release the hold.
+    }
+    api.cuePress();
   };
+  const onCueKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (!e.repeat) api.cuePress();
+  };
+  const onCueKeyUp = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') api.cueRelease();
+  };
+  const ejectLocked = playing;
 
   return (
     <section
@@ -86,6 +104,15 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false }: D
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
+      {notice && (
+        <p
+          role="status"
+          className="pointer-events-none absolute inset-x-2 top-2 z-10 rounded-md border border-border bg-card/95 px-2 py-1.5 text-xs text-foreground shadow"
+        >
+          {notice}
+        </p>
+      )}
+
       <div
         aria-hidden
         className="pointer-events-none fixed left-0 top-0 -z-10 opacity-0"
@@ -110,8 +137,17 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false }: D
             </p>
           )}
           {line && (
-            <p className={`truncate text-xs ${line.error ? 'text-destructive' : 'text-muted-foreground'}`}>
-              {line.text}
+            <p className={`flex items-center gap-2 text-xs ${line.error ? 'text-destructive' : 'text-muted-foreground'}`}>
+              <span className="truncate">{line.text}</span>
+              {line.error && retryable && (
+                <button
+                  type="button"
+                  onClick={api.retry}
+                  className="shrink-0 rounded border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  Retry
+                </button>
+              )}
             </p>
           )}
         </div>
@@ -122,7 +158,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false }: D
           label={id}
           coverUrl={cover}
           time={time}
-          isPlaying={playing}
+          isPlaying={playing && active}
           disabled={inactive}
           onScrubStart={() => {
             scrubStartRef.current = time;
@@ -169,17 +205,28 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false }: D
             />
           )}
         </div>
-        <span className="w-10">{formatClock(time - duration)}</span>
+        <span className="w-10">{duration > 0 ? formatClock(time - duration) : '--:--'}</span>
       </div>
 
       <div className={`flex items-center justify-center gap-2 ${mirrored ? 'flex-row-reverse' : ''}`}>
         <button
           type="button"
           aria-label={`Deck ${id} cue`}
-          title={playing ? 'Jump to cue point' : 'Set cue point here'}
+          title={
+            playing
+              ? 'Return to the cue point and pause'
+              : 'Set the cue point here. Hold at the cue point to preview.'
+          }
           disabled={inactive}
-          className={`${BTN} w-14`}
-          onClick={onCue}
+          className={`${BTN} w-14 touch-none`}
+          onPointerDown={onCueDown}
+          onPointerUp={api.cueRelease}
+          onPointerCancel={api.cueRelease}
+          onPointerLeave={api.cueRelease}
+          onLostPointerCapture={api.cueRelease}
+          onBlur={api.cueRelease}
+          onKeyDown={onCueKeyDown}
+          onKeyUp={onCueKeyUp}
         >
           CUE
         </button>
@@ -201,10 +248,13 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false }: D
         <button
           type="button"
           aria-label={`Eject deck ${id}`}
-          title="Eject"
+          title={ejectLocked ? 'Pause the deck to eject' : 'Eject'}
           disabled={empty}
-          className={BTN}
-          onClick={api.eject}
+          aria-disabled={ejectLocked || undefined}
+          className={`${BTN} ${ejectLocked ? 'cursor-not-allowed opacity-40' : ''}`}
+          onClick={() => {
+            if (!ejectLocked) api.eject();
+          }}
         >
           <EjectIcon className="h-4 w-4" />
         </button>

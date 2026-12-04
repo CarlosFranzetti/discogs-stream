@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Columns2, Columns3, Disc3, Library, Square } from 'lucide-react';
 import type { Track } from '@/types/track';
 import { PlaylistPanel, type PlaylistPanelProps } from '@/components/playlist/PlaylistPanel';
+import { DECK_PLAYING_NOTICE } from '@/components/decks/deckLogic';
 import { DECKS_NOTE, DecksView, type DecksLibraryApi } from '@/components/decks/DecksView';
 
 /**
@@ -26,7 +27,7 @@ type SharedPanelProps = Omit<
   'variant' | 'initialTab' | 'quickAddPlaylistId' | 'onOpenPlaylistChange' | 'rowActions' | 'renderTitle' | 'isOpen' | 'onClose'
 >;
 
-interface DesktopWorkspaceProps {
+export interface DesktopWorkspaceProps {
   panel: SharedPanelProps;
   mode: WorkspaceMode;
   onModeChange: (mode: WorkspaceMode) => void;
@@ -34,6 +35,13 @@ interface DesktopWorkspaceProps {
   library: Track[];
   /** Finds a playable video for a track that has none yet. */
   resolveVideoId: (track: Track, failedIds: string[]) => Promise<string | null>;
+  /**
+   * Hides the whole workspace (display none) without unmounting anything, so
+   * deck playback continues. No key handler reacts while hidden.
+   */
+  hidden?: boolean;
+  /** Called, only on change, with whether at least one deck holds a track. */
+  onDecksEngagedChange?: (engaged: boolean) => void;
 }
 
 function readPaneCount(): number {
@@ -46,7 +54,21 @@ function readPaneCount(): number {
   return typeof window !== 'undefined' && window.innerWidth >= 1500 ? 3 : 2;
 }
 
-export function DesktopWorkspace({ panel, mode, onModeChange, library, resolveVideoId }: DesktopWorkspaceProps) {
+export function DesktopWorkspace({
+  panel,
+  mode,
+  onModeChange,
+  library,
+  resolveVideoId,
+  hidden = false,
+  onDecksEngagedChange,
+}: DesktopWorkspaceProps) {
+  // The decks mount on first entry to Decks and stay mounted from then on:
+  // unmounting would destroy both players and cut the mix.
+  const [decksOpened, setDecksOpened] = useState(mode === 'decks');
+  if (mode === 'decks' && !decksOpened) setDecksOpened(true);
+  const decksVisible = mode === 'decks' && !hidden;
+
   const [paneCount, setPaneCount] = useState(readPaneCount);
   // Which playlist each view has open in its editor — the neighbour's open
   // playlist is where a view's + button adds to.
@@ -83,22 +105,31 @@ export function DesktopWorkspace({ panel, mode, onModeChange, library, resolveVi
   };
 
   return (
-    <section aria-label="Workspace" className="hidden lg:flex flex-col flex-1 min-w-0 h-full bg-background">
-      {mode === 'decks' ? (
-        <DecksView
-          library={library}
-          resolveVideoId={resolveVideoId}
-          header={
-            <div className="flex items-center gap-3 h-12 px-4 border-b border-border shrink-0">
-              <ModeSwitch mode={mode} onModeChange={onModeChange} />
-              <p className="flex-1 min-w-0 truncate text-xs text-muted-foreground">
-                {DECKS_NOTE} Keys: Q / P play, A / L cue.
-              </p>
-            </div>
-          }
-          renderLibrary={(decks) => <DecksLibrary panel={panel} decks={decks} />}
-        />
-      ) : (
+    <section
+      aria-label="Workspace"
+      hidden={hidden}
+      className={hidden ? 'hidden' : 'hidden lg:flex flex-col flex-1 min-w-0 h-full bg-background'}
+    >
+      {decksOpened && (
+        <div hidden={!decksVisible} className={decksVisible ? 'flex-1 min-h-0 min-w-0' : 'hidden'}>
+          <DecksView
+            library={library}
+            resolveVideoId={resolveVideoId}
+            active={decksVisible}
+            onEngagedChange={onDecksEngagedChange}
+            header={
+              <div className="flex items-center gap-3 h-12 px-4 border-b border-border shrink-0">
+                <ModeSwitch mode={mode} onModeChange={onModeChange} />
+                <p className="flex-1 min-w-0 truncate text-xs text-muted-foreground">
+                  {DECKS_NOTE} Keys: Q / P play, A / L cue (hold to preview).
+                </p>
+              </div>
+            }
+            renderLibrary={(decks) => <DecksLibrary panel={panel} decks={decks} />}
+          />
+        </div>
+      )}
+      {mode === 'crate' && !hidden && (
         <>
           <div className="flex items-center gap-3 h-12 px-4 border-b border-border shrink-0">
             <ModeSwitch mode={mode} onModeChange={onModeChange} />
@@ -161,6 +192,8 @@ function DecksLibrary({ panel, decks }: { panel: SharedPanelProps; decks: DecksL
   const { load } = decks;
   const loadedA = decks.loaded.A?.id ?? null;
   const loadedB = decks.loaded.B?.id ?? null;
+  const playingA = decks.playing.A;
+  const playingB = decks.playing.B;
   const queue = panel.playlist;
 
   // A row click loads the first free deck; A / B pick one.
@@ -175,25 +208,26 @@ function DecksLibrary({ panel, decks }: { panel: SharedPanelProps; decks: DecksL
     <span className="flex items-center gap-1 shrink-0">
       {(['A', 'B'] as const).map((deck) => {
         const loaded = (deck === 'A' ? loadedA : loadedB) === track.id;
+        const live = deck === 'A' ? playingA : playingB;
         return (
           <button
             key={deck}
             type="button"
             onClick={() => load(deck, track)}
             aria-label={`Load ${track.title} on deck ${deck}`}
-            title={`Load on deck ${deck}`}
+            title={live ? DECK_PLAYING_NOTICE(deck) : `Load on deck ${deck}`}
             className={`w-8 h-8 rounded-md text-[11px] font-bold border transition-colors ${
               loaded
                 ? 'bg-primary text-primary-foreground border-primary'
                 : 'bg-muted text-muted-foreground border-transparent hover:text-foreground hover:border-border'
-            }`}
+            } ${live ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
             {deck}
           </button>
         );
       })}
     </span>
-  ), [load, loadedA, loadedB]);
+  ), [load, loadedA, loadedB, playingA, playingB]);
 
   return (
     <div className="flex flex-col flex-1 min-h-0 border-t border-border">

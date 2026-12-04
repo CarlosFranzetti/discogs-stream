@@ -5,6 +5,7 @@ import {
   platterAngle,
   angleDeltaToSeconds,
   formatClock,
+  extrapolateTime,
 } from './mixer';
 
 describe('crossfadeGains smooth', () => {
@@ -94,5 +95,19 @@ describe('formatClock', () => {
   it('handles non-finite', () => {
     expect(formatClock(NaN)).toBe('0:00');
     expect(formatClock(Infinity)).toBe('0:00');
+  });
+});
+
+describe('extrapolateTime', () => {
+  it('adds elapsed time', () => {
+    expect(extrapolateTime(10, 200)).toBeCloseTo(10.2);
+  });
+  it('caps the coast so a stalled player does not keep the platter turning', () => {
+    expect(extrapolateTime(10, 60_000)).toBeCloseTo(10.5);
+  });
+  it('ignores negative or non-finite elapsed and non-finite base', () => {
+    expect(extrapolateTime(10, -50)).toBe(10);
+    expect(extrapolateTime(10, NaN)).toBe(10);
+    expect(extrapolateTime(NaN, 100)).toBe(0);
   });
 });

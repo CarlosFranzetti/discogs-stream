@@ -50,3 +50,13 @@ export function formatClock(seconds: number): string {
   const text = `${m}:${s.toString().padStart(2, '0')}`;
   return negative && total > 0 ? `-${text}` : text;
 }
+
+/** Longest the platter coasts past the last reported playhead (stalled audio must not keep it turning). */
+export const MAX_EXTRAPOLATE_SECONDS = 0.5;
+
+/** Playhead estimate between polls: base time plus elapsed time, capped. */
+export function extrapolateTime(baseSeconds: number, elapsedMs: number, capSeconds = MAX_EXTRAPOLATE_SECONDS): number {
+  if (!Number.isFinite(baseSeconds)) return 0;
+  const elapsed = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) / 1000 : 0;
+  return baseSeconds + Math.min(elapsed, capSeconds);
+}
