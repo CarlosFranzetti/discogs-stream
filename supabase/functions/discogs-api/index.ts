@@ -34,26 +34,32 @@ async function loadTokensByUsername(username: string): Promise<AuthContext | nul
   };
 }
 
+// Identity comes only from a verified session (tokens never leave the server);
+// the username is taken from the verified claims, never from the request body.
 async function resolveAuth(body: Record<string, unknown>): Promise<AuthContext | null> {
-  // Prefer session-based auth (D-04 — tokens never leave server).
   const session = typeof body.session === 'string' ? body.session : null;
-  if (session) {
-    const claims = await verifySession(session);
-    if (claims) {
-      const ctx = await loadTokensByUsername(claims.username);
-      if (ctx) return ctx;
-    }
-  }
+  if (!session) return null;
+  const claims = await verifySession(session);
+  if (!claims) return null;
+  return await loadTokensByUsername(claims.username);
+}
 
-  // Legacy fallback: explicit tokens in request body (kept for transition).
-  const access_token = typeof body.access_token === 'string' ? body.access_token : '';
-  const access_token_secret = typeof body.access_token_secret === 'string' ? body.access_token_secret : '';
-  const username = typeof body.username === 'string' ? body.username : '';
-  if (access_token && access_token_secret) {
-    return { username, access_token, access_token_secret };
-  }
+const MAX_PAGE = 100000;
+const MAX_PER_PAGE = 100;
 
-  return null;
+// Positive integer within [1, max]; `undefined`/`null` yields the fallback,
+// anything else out of range (or not an integer) yields null.
+function boundedInt(value: unknown, fallback: number, max: number): number | null {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = typeof value === 'string' && /^\d{1,9}$/.test(value) ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > max) return null;
+  return n;
+}
+
+function parseReleaseId(value: unknown): number | null {
+  const n = typeof value === 'string' && /^\d{1,12}$/.test(value) ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) return null;
+  return n;
 }
 
 // Sleep helper for rate-limit backoff.
@@ -91,7 +97,7 @@ serve(async (req) => {
       }
       const oauthHeader = generateOAuthHeader(access_token, access_token_secret);
       const response = await discogsFetch('https://api.discogs.com/oauth/identity', oauthHeader);
-      if (!response.ok) throw new Error(`Failed to get identity: ${await response.text()}`);
+      if (!response.ok) return upstreamFailure('identity', response);
       const data = await response.json();
       return json(data);
     }
@@ -102,12 +108,25 @@ serve(async (req) => {
     }
     const { username, access_token, access_token_secret } = auth;
     const oauthHeader = generateOAuthHeader(access_token, access_token_secret);
+    const userPath = encodeURIComponent(username);
+
+    // Validate numeric inputs before they reach a cache key or an upstream URL.
+    const page = boundedInt(params?.page, 1, MAX_PAGE);
+    const perPage = boundedInt(params?.per_page, action === 'collection_full' || action === 'wantlist_full' ? 100 : 50, MAX_PER_PAGE);
+    if (page === null || perPage === null) return jsonErr('invalid_params', 400);
+    let releaseId = 0;
+    if (action === 'release') {
+      const parsed = parseReleaseId(params?.release_id);
+      if (parsed === null) return jsonErr('invalid_params', 400);
+      releaseId = parsed;
+    }
 
     // Caching for read-only single-page actions.
     const cacheableActions = ['collection', 'wantlist', 'orders', 'release'];
     let cacheKey = '';
     if (cacheableActions.includes(action)) {
-      cacheKey = `discogs:${username || 'anon'}:${action}:${JSON.stringify(params || {})}`;
+      const keyParams = action === 'release' ? { release_id: releaseId } : { page, per_page: perPage };
+      cacheKey = `discogs:${username}:${action}:${JSON.stringify(keyParams)}`;
       const { data: cachedData } = await supabase
         .from('search_cache')
         .select('results')
@@ -145,38 +164,46 @@ serve(async (req) => {
       return json({ ok: true });
     }
 
-    if (action === 'soft_delete_releases') {
+    // `soft_delete_releases` covers every list unless a `source` is given;
+    // `soft_delete_source_releases` always needs one.
+    if (action === 'soft_delete_releases' || action === 'soft_delete_source_releases') {
       // Flip working_status='non_working' for releases removed remotely (D-05).
       const releaseIds = Array.isArray(params?.release_ids)
         ? (params.release_ids as number[]).filter((n) => Number.isFinite(n))
         : [];
       if (releaseIds.length === 0) return json({ ok: true, softDeleted: 0 });
-      const { error } = await supabase
+      // Optional `source` limits the update to that list's rows (a release that
+      // moved from wantlist to collection keeps its collection rows). Clients
+      // that send none keep the old all-sources behaviour.
+      const rawSource = params?.source;
+      if (rawSource !== undefined && rawSource !== null && rawSource !== 'collection' && rawSource !== 'wantlist') {
+        return jsonErr('invalid_source', 400);
+      }
+      if (action === 'soft_delete_source_releases' && !rawSource) return jsonErr('invalid_source', 400);
+      let update = supabase
         .from('discogs_track_cache')
         .update({ working_status: 'non_working' })
         .eq('owner_key', username)
         .in('release_id', releaseIds);
+      if (rawSource) update = update.eq('source', rawSource);
+      const { error } = await update;
       if (error) return jsonErr('soft_delete_failed', 500);
       return json({ ok: true, softDeleted: releaseIds.length });
     }
 
     if (action === 'collection') {
-      const page = params?.page || 1;
-      const perPage = params?.per_page || 50;
-      const url = `https://api.discogs.com/users/${username}/collection/folders/0/releases?page=${page}&per_page=${perPage}`;
+      const url = `https://api.discogs.com/users/${userPath}/collection/folders/0/releases?page=${page}&per_page=${perPage}`;
       const response = await discogsFetch(url, oauthHeader);
-      if (!response.ok) throw new Error(`Failed to get collection: ${await response.text()}`);
+      if (!response.ok) return upstreamFailure('collection', response);
       const data = await response.json();
       await cacheInsert(cacheKey, data, 60 * 60 * 1000);
       return json(data);
     }
 
     if (action === 'wantlist') {
-      const page = params?.page || 1;
-      const perPage = params?.per_page || 50;
-      const url = `https://api.discogs.com/users/${username}/wants?page=${page}&per_page=${perPage}`;
+      const url = `https://api.discogs.com/users/${userPath}/wants?page=${page}&per_page=${perPage}`;
       const response = await discogsFetch(url, oauthHeader);
-      if (!response.ok) throw new Error(`Failed to get wantlist: ${await response.text()}`);
+      if (!response.ok) return upstreamFailure('wantlist', response);
       const data = await response.json();
       await cacheInsert(cacheKey, data, 60 * 60 * 1000);
       return json(data);
@@ -185,25 +212,24 @@ serve(async (req) => {
     if (action === 'collection_full' || action === 'wantlist_full') {
       // Paginated full-fetch — returns the union of all pages.
       // Pace at ~50 req/min (Discogs OAuth limit is 60/min) — wait 1.2s between calls.
-      const perPage = Math.min(Number(params?.per_page) || 100, 100);
       const releasesKey = action === 'collection_full' ? 'releases' : 'wants';
       const pathFragment = action === 'collection_full'
-        ? `users/${username}/collection/folders/0/releases`
-        : `users/${username}/wants`;
+        ? `users/${userPath}/collection/folders/0/releases`
+        : `users/${userPath}/wants`;
 
       const collected: unknown[] = [];
-      let page = 1;
+      let fullPage = 1;
       let totalPages = 1;
-      while (page <= totalPages) {
-        const url = `https://api.discogs.com/${pathFragment}?page=${page}&per_page=${perPage}`;
+      while (fullPage <= totalPages) {
+        const url = `https://api.discogs.com/${pathFragment}?page=${fullPage}&per_page=${perPage}`;
         const response = await discogsFetch(url, oauthHeader);
-        if (!response.ok) throw new Error(`Failed page ${page}: ${await response.text()}`);
+        if (!response.ok) return upstreamFailure(`${action} page ${fullPage}`, response);
         const data = await response.json();
         totalPages = data?.pagination?.pages || 1;
         const items = data?.[releasesKey] || [];
         collected.push(...items);
-        if (page >= totalPages) break;
-        page += 1;
+        if (fullPage >= totalPages) break;
+        fullPage += 1;
         await sleep(1200); // rate-limit-safe pacing (D-08, REQ-C7)
       }
 
@@ -211,8 +237,6 @@ serve(async (req) => {
     }
 
     if (action === 'orders') {
-      const page = params?.page || 1;
-      const perPage = params?.per_page || 50;
       const url = `https://api.discogs.com/marketplace/orders?page=${page}&per_page=${perPage}&status=Shipped`;
       const response = await discogsFetch(url, oauthHeader);
       if (!response.ok) return json({ orders: [] });
@@ -222,10 +246,9 @@ serve(async (req) => {
     }
 
     if (action === 'release') {
-      const releaseId = params?.release_id;
       const url = `https://api.discogs.com/releases/${releaseId}`;
       const response = await discogsFetch(url, oauthHeader);
-      if (!response.ok) throw new Error(`Failed to get release: ${await response.text()}`);
+      if (!response.ok) return upstreamFailure('release', response);
       const data = await response.json();
       await cacheInsert(cacheKey, data, 24 * 60 * 60 * 1000);
       return json(data);
@@ -243,11 +266,16 @@ serve(async (req) => {
 
     return jsonErr('Invalid action', 400);
   } catch (error) {
-    console.error('Discogs API error:', error);
-    const msg = error instanceof Error ? error.message : 'Unknown error';
-    return jsonErr(msg, 500);
+    console.error('Discogs API error:', error instanceof Error ? error.name : 'unknown');
+    return jsonErr('server_error', 500);
   }
 });
+
+// Logs the upstream status only (never the response body) and returns a stable code.
+function upstreamFailure(what: string, response: Response): Response {
+  console.error(`Discogs upstream failure: ${what} status=${response.status}`);
+  return jsonErr('upstream_error', 502);
+}
 
 async function cacheInsert(key: string, results: unknown, ttlMs: number) {
   if (!key) return;

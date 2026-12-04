@@ -33,6 +33,17 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 const RESCAN_BATCH = 100; // rows per pass per username
 const PACE_MS = 600;       // between youtube-search calls
 
+// Constant-time string comparison: lengths first, then every byte.
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) diff |= ab[i] ^ bb[i];
+  return diff === 0;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface CacheRow {
@@ -81,7 +92,7 @@ serve(async (req) => {
   // 20260520000001_schedule_youtube_rescan.sql) or an operator with that key may
   // trigger a rescan. Without this, anyone could burn YouTube quota at will.
   const authHeader = req.headers.get('Authorization') || '';
-  if (authHeader !== `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`) {
+  if (!timingSafeEqual(authHeader, `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`)) {
     return new Response(JSON.stringify({ error: 'unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

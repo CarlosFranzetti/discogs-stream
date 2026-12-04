@@ -86,14 +86,35 @@ export function useDiscogsAuth() {
       const tokenSecret = sessionStorage.getItem('discogs_oauth_token_secret');
       if (!tokenSecret) throw new Error('Missing OAuth token secret');
 
-      const response = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/discogs-auth?action=access_token&oauth_token=${oauthToken}&oauth_token_secret=${encodeURIComponent(tokenSecret)}&oauth_verifier=${oauthVerifier}`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' } }
-      );
+      // The token, its secret and the verifier travel in the JSON body so they
+      // never appear in request URLs or logs.
+      const endpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/discogs-auth?action=access_token`;
+      let response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          oauth_token: oauthToken,
+          oauth_token_secret: tokenSecret,
+          oauth_verifier: oauthVerifier,
+        }),
+      });
 
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
-        throw new Error(err?.error || 'Failed to complete OAuth');
+        // A function build that only reads the query string answers with this
+        // exact message. Repeat the exchange in that form so sign-in keeps
+        // working while the site and the function are on different versions.
+        const serverReadsQueryOnly =
+          response.status === 500 && typeof err?.error === 'string' && err.error.startsWith('Failed to get access token');
+        if (!serverReadsQueryOnly) throw new Error(err?.error || 'Failed to complete OAuth');
+        response = await fetch(
+          `${endpoint}&oauth_token=${encodeURIComponent(oauthToken)}&oauth_token_secret=${encodeURIComponent(tokenSecret)}&oauth_verifier=${encodeURIComponent(oauthVerifier)}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' } },
+        );
+        if (!response.ok) {
+          const retryErr = await response.json().catch(() => ({}));
+          throw new Error(retryErr?.error || 'Failed to complete OAuth');
+        }
       }
 
       const result = await response.json();

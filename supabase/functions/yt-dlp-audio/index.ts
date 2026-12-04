@@ -167,7 +167,7 @@ serve(async (req) => {
   } catch (error) {
     console.error('[yt-dlp] Error:', error)
     return jsonResponse(
-      { success: false, error: error instanceof Error ? error.message : String(error) },
+      { success: false, error: 'server_error' },
       500
     )
   }

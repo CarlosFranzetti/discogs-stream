@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Track } from '@/types/track';
+import { escapeCsvCell } from '@/lib/csvExport';
 
 interface SettingsDialogProps {
   onClearData: () => void;
@@ -149,7 +150,7 @@ export function SettingsDialog({
     const csvContent = [
       headers.join(','),
       ...playlistTracks.map((t) =>
-        [`"${t.artist}"`, `"${t.title}"`, `"${t.album}"`, t.year, `"${t.genre}"`, t.youtubeId || ''].join(',')
+        [escapeCsvCell(t.artist), escapeCsvCell(t.title), escapeCsvCell(t.album), t.year, escapeCsvCell(t.genre), t.youtubeId || ''].join(',')
       ),
     ].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });

@@ -29,6 +29,15 @@ const PIPED_INSTANCES = [
   'https://pipedapi.reallyaweso.me',
 ];
 
+const VIDEO_ID_RE = /^[\w-]{11}$/;
+const MAX_TEXT_LEN = 200;
+
+function isVideoId(value: unknown): value is string {
+  return typeof value === 'string' && VIDEO_ID_RE.test(value);
+}
+
+const googleHeaders = (): Record<string, string> => ({ 'x-goog-api-key': YOUTUBE_API_KEY });
+
 interface VideoRow {
   videoId: string;
   title?: string;
@@ -155,7 +164,7 @@ async function searchWithYtDlp(query: string, maxResults: number): Promise<Video
         try {
           const row = JSON.parse(line);
           const id = String(row?.id || '').trim();
-          if (!id) return null;
+          if (!isVideoId(id)) return null;
           return {
             videoId: id,
             title: row?.title || '',
@@ -291,7 +300,7 @@ async function searchWithInvidious(query: string, maxResults: number): Promise<V
 
       const data = await response.json() as Array<{ type?: string; videoId?: string; title?: string; author?: string; lengthSeconds?: number }>;
       const videos = (Array.isArray(data) ? data : [])
-        .filter((row) => row?.type === 'video' && row?.videoId)
+        .filter((row) => row?.type === 'video' && isVideoId(row?.videoId))
         .slice(0, limit)
         .map((row) => ({
           videoId: row.videoId!,
@@ -319,13 +328,18 @@ async function searchWithOfficialApi(query: string, maxResults: number, pageToke
   searchUrl.searchParams.set('q', query);
   searchUrl.searchParams.set('type', 'video');
   searchUrl.searchParams.set('maxResults', String(Math.min(Math.max(maxResults, 1), 10)));
-  searchUrl.searchParams.set('key', YOUTUBE_API_KEY);
   searchUrl.searchParams.set('videoCategoryId', '10');
   if (pageToken) {
     searchUrl.searchParams.set('pageToken', pageToken);
   }
 
-  const searchResponse = await fetch(searchUrl.toString());
+  let searchResponse: Response;
+  try {
+    searchResponse = await fetch(searchUrl.toString(), { headers: googleHeaders(), signal: AbortSignal.timeout(8000) });
+  } catch (error) {
+    console.warn('[youtube-search] YouTube API search request failed:', error instanceof Error ? error.name : 'unknown');
+    return { videos: [], nextPageToken: null, error: 'upstream_error' };
+  }
 
   if (!searchResponse.ok) {
     const errorText = await searchResponse.text();
@@ -341,7 +355,7 @@ async function searchWithOfficialApi(query: string, maxResults: number, pageToke
 
   const candidateIds: string[] = items
     .map((item: { id?: { videoId?: string } }) => item?.id?.videoId)
-    .filter(Boolean) as string[];
+    .filter(isVideoId) as string[];
 
   if (candidateIds.length === 0) {
     return { videos: [], nextPageToken };
@@ -350,9 +364,14 @@ async function searchWithOfficialApi(query: string, maxResults: number, pageToke
   const videosUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
   videosUrl.searchParams.set('part', 'status,snippet,contentDetails');
   videosUrl.searchParams.set('id', candidateIds.join(','));
-  videosUrl.searchParams.set('key', YOUTUBE_API_KEY);
 
-  const videosResponse = await fetch(videosUrl.toString());
+  let videosResponse: Response;
+  try {
+    videosResponse = await fetch(videosUrl.toString(), { headers: googleHeaders(), signal: AbortSignal.timeout(8000) });
+  } catch (error) {
+    console.warn('[youtube-search] YouTube API videos request failed:', error instanceof Error ? error.name : 'unknown');
+    return { videos: [], nextPageToken: null, error: 'upstream_error' };
+  }
   if (!videosResponse.ok) {
     const errorText = await videosResponse.text();
     if (videosResponse.status === 403 && isQuotaExceededPayload(errorText)) {
@@ -363,7 +382,7 @@ async function searchWithOfficialApi(query: string, maxResults: number, pageToke
 
   const videosData = await videosResponse.json();
   const embeddable = (videosData.items || [])
-    .filter((item: { status?: { embeddable?: boolean } }) => item?.status?.embeddable === true)
+    .filter((item: { id?: string; status?: { embeddable?: boolean } }) => isVideoId(item?.id) && item?.status?.embeddable === true)
     .map((item: { id: string; snippet?: { title?: string; channelTitle?: string; thumbnails?: { medium?: { url?: string }; default?: { url?: string } } }; contentDetails?: { duration?: string } }) => ({
       videoId: item.id,
       title: item.snippet?.title,
@@ -382,7 +401,29 @@ serve(async (req) => {
   }
 
   try {
-    const { query, maxResults = 5, pageToken, artist, title, refresh = false, durationSeconds } = await req.json();
+    const { query: rawQuery, maxResults = 5, pageToken, artist: rawArtist, title: rawTitle, refresh = false, durationSeconds } = await req.json();
+    const badRequest = (error: string) => new Response(JSON.stringify({ error }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+    const isOptionalText = (v: unknown) => v === undefined || v === null || typeof v === 'string';
+    if (!isOptionalText(rawQuery) || !isOptionalText(rawArtist) || !isOptionalText(rawTitle)) {
+      return badRequest('invalid_input');
+    }
+    if (
+      (rawQuery && rawQuery.length > MAX_TEXT_LEN) ||
+      (rawArtist && rawArtist.length > MAX_TEXT_LEN) ||
+      (rawTitle && rawTitle.length > MAX_TEXT_LEN)
+    ) {
+      return badRequest('input_too_long');
+    }
+    const artist: string | undefined = rawArtist || undefined;
+    const title: string | undefined = rawTitle || undefined;
+    // With artist + title, the search terms and the cache key both come from
+    // them; a separately supplied `query` is only used when they are absent.
+    const query: string = (artist && title)
+      ? `${artist} ${title}`.replace(/\s+/g, ' ').trim()
+      : String(rawQuery || '');
     // Expected track length from Discogs metadata (client omits it when only
     // the 240s placeholder default is known).
     const expectedSec = Number(durationSeconds) > 0 ? Number(durationSeconds) : 0;
@@ -447,7 +488,7 @@ serve(async (req) => {
 
     // Build query variants to try in order (most specific first)
     const queryVariants = (artist && title)
-      ? buildQueryVariants(String(artist), String(title))
+      ? buildQueryVariants(artist, title)
       : [String(query)];
 
     let videos: VideoRow[] = [];
@@ -519,6 +560,9 @@ serve(async (req) => {
       }
     }
 
+    // Only well-formed video ids may be returned or stored, whichever tier produced them.
+    videos = videos.filter((v) => isVideoId(v.videoId));
+
     // 6b) Drop absurdly short results — Shorts/teasers/previews. This was the
     // wrong-link poison: the first videoRenderer on a results page can be a 5s
     // clip, and once persisted it replays forever. Only applies when we expect
@@ -555,8 +599,8 @@ serve(async (req) => {
       try {
         const probed = videos.slice(0, 5);
         const statusRes = await fetch(
-          `https://www.googleapis.com/youtube/v3/videos?part=status&id=${probed.map((v) => v.videoId).join(',')}&key=${YOUTUBE_API_KEY}`,
-          { signal: AbortSignal.timeout(4000) }
+          `https://www.googleapis.com/youtube/v3/videos?part=status&id=${probed.map((v) => v.videoId).join(',')}`,
+          { headers: googleHeaders(), signal: AbortSignal.timeout(4000) }
         );
         if (statusRes.ok) {
           const statusData = await statusRes.json() as { items?: Array<{ id: string; status?: { embeddable?: boolean } }> };
@@ -571,7 +615,7 @@ serve(async (req) => {
     }
 
     // 8) Keep prior ID as secondary fallback candidate when refreshing.
-    if (existingVideoId && !videos.some((v) => v.videoId === existingVideoId)) {
+    if (existingVideoId && isVideoId(existingVideoId) && !videos.some((v) => v.videoId === existingVideoId)) {
       videos = [
         ...videos,
         {
@@ -621,7 +665,7 @@ serve(async (req) => {
     });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    console.error('YouTube search error:', errorMessage);
+    console.error('YouTube search error:', errorMessage.slice(0, 200));
 
     if (
       /quotaExceeded|dailyLimitExceeded|exceeded.*quota/i.test(errorMessage)
@@ -632,7 +676,7 @@ serve(async (req) => {
       });
     }
 
-    return new Response(JSON.stringify({ error: errorMessage }), {
+    return new Response(JSON.stringify({ error: 'server_error' }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
