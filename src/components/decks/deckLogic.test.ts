@@ -14,7 +14,11 @@ describe('cuePressAction', () => {
     expect(cuePressAction('ready', 0, 0)).toBe('preview');
   });
   it('does nothing on an unusable deck', () => {
-    for (const s of ['empty', 'resolving', 'error'] as const) expect(cuePressAction(s, 0, 0)).toBe('none');
+    for (const s of ['empty', 'resolving', 'loading', 'error'] as const) expect(cuePressAction(s, 0, 0)).toBe('none');
+  });
+  it('does not store the end of a finished track as the cue', () => {
+    expect(cuePressAction('ended', 200, 5)).toBe('none');
+    expect(cuePressAction('ended', 5, 5)).toBe('preview');
   });
 });
 

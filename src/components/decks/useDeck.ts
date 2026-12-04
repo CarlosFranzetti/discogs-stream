@@ -176,23 +176,38 @@ export function useDeck(options: {
     return Number.isFinite(t) ? t : stateRef.current.time;
   }, []);
 
+  // Play was pressed and the player has not answered yet. The deck counts as
+  // live for that moment, so a load cannot land between the press and the
+  // sound. It lapses by itself if the player never answers.
+  const playRequestedRef = useRef(false);
+  const playRequestTimerRef = useRef<number | null>(null);
+  const clearPlayRequest = useCallback(() => {
+    playRequestedRef.current = false;
+    if (playRequestTimerRef.current) window.clearTimeout(playRequestTimerRef.current);
+    playRequestTimerRef.current = null;
+  }, []);
+  useEffect(() => clearPlayRequest, [clearPlayRequest]);
+
   const onPlayerState = useCallback(
     (code: number) => {
       const current = stateRef.current.status;
       if (current === 'empty' || current === 'resolving' || current === 'error') return;
       if (code === 1) {
+        clearPlayRequest();
         if (!pausedSeekRef.current) update({ status: 'playing', error: null });
       } else if (code === 2) {
+        clearPlayRequest();
         pausedSeekRef.current = false;
         update({ status: 'paused' });
       } else if (code === 0) {
+        clearPlayRequest();
         pausedSeekRef.current = false;
         previewRef.current = false;
         update({ status: 'ended' });
       } else if (code === 5) update({ status: 'ready' });
       readNow();
     },
-    [update, readNow],
+    [update, readNow, clearPlayRequest],
   );
 
   const clearPlayerTimeout = useCallback(() => {
@@ -350,11 +365,11 @@ export function useDeck(options: {
   );
   cueRef.current = cue;
 
-  const canLoad = useCallback(() => stateRef.current.status !== 'playing', []);
+  const canLoad = useCallback(() => stateRef.current.status !== 'playing' && !playRequestedRef.current, []);
 
   const load = useCallback(
     async (track: Track) => {
-      if (stateRef.current.status === 'playing') return;
+      if (!canLoad()) return;
       const token = ++tokenRef.current;
       failedIdsRef.current = [];
       cuedIdRef.current = null;
@@ -368,7 +383,7 @@ export function useDeck(options: {
       update({ ...EMPTY_STATE, track, status: 'resolving' });
       await cue(track, token);
     },
-    [cue, update, clearWatch, clearNudge],
+    [cue, update, clearWatch, clearNudge, canLoad],
   );
 
   const retry = useCallback(() => {
@@ -386,16 +401,26 @@ export function useDeck(options: {
     // Play during a CUE hold keeps playing after the release.
     previewRef.current = false;
     pausedSeekRef.current = false;
-    if (typeof p.playVideo === 'function') p.playVideo();
-  }, []);
+    if (typeof p.playVideo === 'function') {
+      clearPlayRequest();
+      if (s !== 'playing') {
+        playRequestedRef.current = true;
+        playRequestTimerRef.current = window.setTimeout(clearPlayRequest, 4000);
+      }
+      p.playVideo();
+    }
+  }, [clearPlayRequest]);
 
   const pause = useCallback(() => {
     previewRef.current = false;
+    clearPlayRequest();
     const p = readyPlayerRef.current;
     if (p && typeof p.pauseVideo === 'function') p.pauseVideo();
-  }, []);
+  }, [clearPlayRequest]);
 
   const toggle = useCallback(() => {
+    // During a CUE hold the deck is sounding but not latched: Play latches it.
+    if (previewRef.current) { play(); return; }
     if (stateRef.current.status === 'playing') pause();
     else play();
   }, [play, pause]);

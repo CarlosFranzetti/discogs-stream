@@ -73,6 +73,15 @@ Led Zeppelin,IV,Atlantic,1971,654321`;
     ]);
   });
 
+  it('treats a quote in the middle of an unquoted field as an ordinary character', () => {
+    const rows = Array.from({ length: 50 }, (_, i) => `Artist ${i},Tune ${i},${1000 + i},x`);
+    rows[2] = 'Artist 2,Foo 12" Remix,1002,x';
+    const tracks = parseDiscogsCSV(`Artist,Title,release_id,Notes\n${rows.join('\n')}\n`, 'collection');
+    expect(tracks).toHaveLength(50);
+    expect(tracks[2].title).toBe('Foo 12" Remix');
+    expect(tracks[49].id).toBe('csv-collection-1049');
+  });
+
   it('handles doubled quotes, commas, CRLF, a BOM and a trailing newline', () => {
     const csv = '\uFEFFArtist,Title,release_id\r\n"A, B","He said ""hi""",5\r\nC,D,6\r\n';
     const tracks = parseDiscogsCSV(csv, 'wantlist');

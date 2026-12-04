@@ -749,6 +749,8 @@ export function MobilePlayer() {
   const expandAttemptsRef = useRef<Map<string, number>>(new Map());
   const expandRetryTimerRef = useRef<number | null>(null);
   const [expandRetryTick, setExpandRetryTick] = useState(0);
+  // Number of expansion runs in progress (placeholders are being swapped for tracks).
+  const [expansionsRunning, setExpansionsRunning] = useState(0);
   useEffect(() => () => {
     if (expandRetryTimerRef.current) window.clearTimeout(expandRetryTimerRef.current);
   }, []);
@@ -765,6 +767,7 @@ export function MobilePlayer() {
       const releaseIds = new Set(releaseTracks.map((t) => t.discogsReleaseId).filter(Boolean));
       activityToast(`Expanding ${releaseIds.size} releases into individual tracks…`);
 
+      setExpansionsRunning((n) => n + 1);
       const { failedReleaseIds } = await expandCsvTracks(releaseTracks, (expandedSoFar, done, total) => {
         // Replace placeholder entries with expanded track entries
         setDiscogsTracks((prev) => {
@@ -796,6 +799,8 @@ export function MobilePlayer() {
           activityToast(`Expanded to individual tracks (${done} releases)`);
         }
       });
+
+      setExpansionsRunning((n) => Math.max(0, n - 1));
 
       if (failedReleaseIds.length > 0) {
         let retryable = 0;
@@ -1117,6 +1122,10 @@ export function MobilePlayer() {
     const timeoutId = window.setTimeout(() => {
       if (!isCurrent || settled) return;
       if (!hasUserInteractedRef.current) return;
+      // Linked in the meantime (verifier, cloud load): it is loading or about
+      // to; the player picks the id up from the track itself.
+      const live = currentTrackRef.current;
+      if (live && live.id === trackId && live.youtubeId) return;
       // Never skip a track that is producing sound (it can have picked up a
       // link from the background verifier in the meantime).
       const yt = playerRef.current;
@@ -1592,6 +1601,7 @@ export function MobilePlayer() {
   // phone's sheet, or each docked view of the desktop workspace. Memoised so
   // the panel (itself memoised) does not re-render on every playback tick.
   const exitPlaylist = useCallback(() => setActivePlaylistId(null), []);
+  const libraryLoading = cacheStatus === 'loading' || expansionsRunning > 0 || discogsSync.isSyncing;
   const discogsUsername = credentials?.username;
   const userEmail = user?.email;
   const panelProps = useMemo(() => ({
@@ -1622,12 +1632,13 @@ export function MobilePlayer() {
     onMoveTrackInPlaylist: moveTrackById,
     onSetPlaylistTracks: setPlaylistTracks,
     playlistsStorageError,
+    libraryLoading,
   }), [
     playlist, currentIndex, selectTrack, isAuthenticated, discogsUsername, logout, isUserLoggedIn,
     userEmail, signOut, activeSources, handleToggleSource, availableSources, userPlaylists,
     activePlaylistId, verifiedTracks, handlePlayPlaylist, exitPlaylist, createPlaylist, deletePlaylist,
     restorePlaylist, renamePlaylist, addTrackToPlaylist, removeTrackFromPlaylist, moveTrackById,
-    setPlaylistTracks, playlistsStorageError,
+    setPlaylistTracks, playlistsStorageError, libraryLoading,
   ]);
 
   // Loading states
@@ -1787,7 +1798,7 @@ export function MobilePlayer() {
           <div className="bg-card border border-border rounded-2xl p-6 mx-4 shadow-2xl max-w-xs w-full">
             <h2 className="text-base font-semibold text-foreground mb-1">Return to start?</h2>
             <p className="text-sm text-muted-foreground mb-5">
-              Takes you back to the import screen. Your collection data is preserved.
+              Takes you back to the import screen. Your collection data is preserved.{decksEngaged ? ' The decks will stop and their loaded tracks will be cleared.' : ''}
             </p>
             <div className="flex gap-3">
               <button

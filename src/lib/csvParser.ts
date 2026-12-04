@@ -155,7 +155,10 @@ function tokenizeCSV(text: string): string[][] {
       } else {
         field += ch;
       }
-    } else if (ch === '"') {
+    } else if (ch === '"' && field === '') {
+      // Only at the start of a field (RFC 4180). A quote in the middle of an
+      // unquoted field (12" in a title) is an ordinary character; treating it
+      // as an opening quote would swallow the rest of the file.
       inQuotes = true;
     } else if (ch === ',') {
       row.push(field);

@@ -25,11 +25,12 @@ export const FACET_LABELS: Record<FacetKey, string> = {
 export const textCollator = new Intl.Collator();
 
 /**
- * Identity of a facet value: case-insensitive, and a Discogs disambiguation
- * suffix such as " (2)" is ignored (labels: "Planet E (2)" is "Planet E").
+ * Identity of a facet value: case-insensitive, surrounding space ignored. A
+ * Discogs disambiguation suffix is kept: "Fire (2)" and "Fire (3)" are
+ * different labels.
  */
 export function facetKey(value: string): string {
-  return value.trim().replace(/\s*\(\d+\)$/, '').toLowerCase();
+  return value.trim().toLowerCase();
 }
 
 const keySetCache = new WeakMap<string[], Set<string>>();

@@ -51,6 +51,8 @@ interface PlaylistEditorProps {
   readTrackIds?: () => string[];
   /** Show the panel's Undo bar. */
   showUndo: (message: string, undo: () => void) => void;
+  /** The library is still loading or expanding: missing tracks may yet appear. */
+  libraryLoading?: boolean;
 }
 
 interface RowProps {
@@ -251,6 +253,7 @@ const EditorRow = memo(function EditorRow({
 export function PlaylistEditor({
   playlist, tracks, library, isActive, currentTrackId, isTight,
   onBack, onPlay, onRename, onMove, onSetTracks, onAdd, onRemove, onDelete, readTrackIds, showUndo,
+  libraryLoading = false,
 }: PlaylistEditorProps) {
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -478,13 +481,17 @@ export function PlaylistEditor({
             <span className="min-w-0">
               {unresolved} {unresolved === 1 ? 'track is' : 'tracks are'} not in the library right now.
             </span>
-            <button
-              type="button"
-              onClick={removeMissing}
-              className="shrink-0 h-8 px-2 -my-2 text-[11px] font-medium text-primary underline underline-offset-2"
-            >
-              Remove missing
-            </button>
+            {libraryLoading || library.length === 0 ? (
+              <span className="shrink-0">The library is still loading.</span>
+            ) : (
+              <button
+                type="button"
+                onClick={removeMissing}
+                className="shrink-0 h-8 px-2 -my-2 text-[11px] font-medium text-primary underline underline-offset-2"
+              >
+                Remove missing
+              </button>
+            )}
           </p>
         )}
       </div>

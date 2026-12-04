@@ -76,13 +76,31 @@ export function undoRemoveOrMove(
  * (per `pre`) without discarding anything added since.
  */
 export function undoRemoveMissing(current: string[], pre: string[], missing: string[]): string[] {
-  const missingSet = new Set(missing);
-  const currentSet = new Set(current);
-  const preSet = new Set(pre);
-  return [
-    ...pre.filter((id) => missingSet.has(id) || currentSet.has(id)),
-    ...current.filter((id) => !preSet.has(id)),
-  ];
+  // The current order is kept as it is (it may have been edited since); each
+  // missing id goes back in front of the first track that followed it before
+  // and is still there, else right after the nearest one that preceded it.
+  const next = [...current];
+  const present = new Set(current);
+  for (const id of missing) {
+    if (present.has(id)) continue;
+    const from = pre.indexOf(id);
+    let at = next.length;
+    if (from !== -1) {
+      let placed = false;
+      for (let i = from + 1; i < pre.length && !placed; i++) {
+        const j = next.indexOf(pre[i]);
+        if (j !== -1) { at = j; placed = true; }
+      }
+      // Nothing that followed it is left: go right after what preceded it.
+      for (let i = from - 1; i >= 0 && !placed; i--) {
+        const j = next.indexOf(pre[i]);
+        if (j !== -1) { at = j + 1; placed = true; }
+      }
+    }
+    next.splice(at, 0, id);
+    present.add(id);
+  }
+  return next;
 }
 
 function isPlaylist(p: unknown): p is UserPlaylist {
@@ -108,11 +126,26 @@ function parseStored(raw: string | null): StoredRead {
   }
 }
 
-function readStored(): StoredRead {
+/** `failed` is true when storage itself could not be read. */
+function readStored(): StoredRead & { failed?: boolean } {
   try {
     return parseStored(localStorage.getItem(STORAGE_KEY));
   } catch {
-    return { playlists: [], unreadable: null };
+    return { playlists: [], unreadable: null, failed: true };
+  }
+}
+
+/** Copies a blob that could not be understood aside, once per distinct content. */
+function backUpUnreadable(raw: string): boolean {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(`${STORAGE_KEY}_corrupt_`) && localStorage.getItem(key) === raw) return true;
+    }
+    localStorage.setItem(`${STORAGE_KEY}_corrupt_${Date.now()}`, raw);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -169,18 +202,21 @@ export function useUserPlaylists() {
   useEffect(() => {
     if (initial.unreadable === null || backedUp.current) return;
     backedUp.current = true;
-    try {
-      localStorage.setItem(`${STORAGE_KEY}_corrupt_${Date.now()}`, initial.unreadable);
-    } catch {
-      setStorageError(true);
-    }
+    if (!backUpUnreadable(initial.unreadable)) setStorageError(true);
   }, [initial.unreadable]);
 
   useEffect(() => {
     if (!dirty.current) return;
     dirty.current = false;
     // Fold in whatever another tab wrote since we last looked, then save.
-    const merged = mergePlaylists(playlists, readStored().playlists, persisted.current);
+    // Storage that cannot be read or understood says nothing about what was
+    // deleted elsewhere: it is copied aside and the playlists here are kept.
+    const stored = readStored();
+    if (stored.failed) { setStorageError(true); return; }
+    if (stored.unreadable !== null) backUpUnreadable(stored.unreadable);
+    const merged = stored.unreadable !== null
+      ? playlists
+      : mergePlaylists(playlists, stored.playlists, persisted.current);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
       persisted.current = new Set(merged.map((p) => p.id));
@@ -195,7 +231,10 @@ export function useUserPlaylists() {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== null && e.key !== STORAGE_KEY) return;
-      const { playlists: incoming } = readStored();
+      const stored = readStored();
+      // An unreadable blob is not "every playlist was deleted elsewhere".
+      if (stored.failed || stored.unreadable !== null) return;
+      const incoming = stored.playlists;
       setPlaylistsState((prev) => mergePlaylists(prev, incoming, persisted.current));
       persisted.current = new Set(incoming.map((p) => p.id));
     };

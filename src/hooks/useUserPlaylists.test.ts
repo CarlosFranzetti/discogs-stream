@@ -114,6 +114,36 @@ describe('useUserPlaylists', () => {
     expect(JSON.parse(localStorage.getItem(KEY)!)).toHaveLength(2); // untouched until a change
   });
 
+  it('a blob that becomes unreadable mid-session does not wipe the playlists here', () => {
+    localStorage.setItem(KEY, JSON.stringify([
+      pl('pl-1', 'One', '2026-01-01T00:00:00Z', ['a']),
+      pl('pl-2', 'Two', '2026-01-01T00:00:00Z', ['b']),
+    ]));
+    const hook = renderHook(() => useUserPlaylists());
+    expect(hook.result.current.playlists).toHaveLength(2);
+    localStorage.setItem(KEY, '{oops');
+    act(() => { hook.result.current.createPlaylist('Three'); });
+    expect(hook.result.current.playlists.map((p) => p.name).sort()).toEqual(['One', 'Three', 'Two']);
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toHaveLength(3);
+    expect(corruptKeys().map((k) => localStorage.getItem(k))).toContain('{oops');
+  });
+
+  it('a storage event carrying an unreadable blob changes nothing', () => {
+    localStorage.setItem(KEY, JSON.stringify([pl('pl-1', 'One', '2026-01-01T00:00:00Z', ['a'])]));
+    const hook = renderHook(() => useUserPlaylists());
+    localStorage.setItem(KEY, '{oops');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: KEY })); });
+    expect(hook.result.current.playlists.map((p) => p.id)).toEqual(['pl-1']);
+  });
+
+  it('backs an unreadable blob up once, however often the app is opened', () => {
+    localStorage.setItem(KEY, '{not json');
+    renderHook(() => useUserPlaylists()).unmount();
+    renderHook(() => useUserPlaylists()).unmount();
+    renderHook(() => useUserPlaylists()).unmount();
+    expect(corruptKeys()).toHaveLength(1);
+  });
+
   it('does not write on mount when the stored blob is fine', () => {
     localStorage.setItem(KEY, JSON.stringify([pl('pl-1', 'Good', '2026-01-01T00:00:00Z')]));
     const spy = vi.spyOn(Storage.prototype, 'setItem');
@@ -196,5 +226,10 @@ describe('undoRemoveOrMove / undoRemoveMissing', () => {
 
   it('brings missing ids back in place without dropping later additions', () => {
     expect(undoRemoveMissing(['a', 'c', 'x'], ['a', 'm1', 'c', 'm2'], ['m1', 'm2'])).toEqual(['a', 'm1', 'c', 'm2', 'x']);
+  });
+
+  it('undoRemoveMissing keeps a reorder made since', () => {
+    expect(undoRemoveMissing(['c', 'a', 'b'], ['a', 'b', 'c', 'm'], ['m'])).toEqual(['c', 'm', 'a', 'b']);
+    expect(undoRemoveMissing(['b', 'a'], ['m', 'a', 'b'], ['m'])).toEqual(['b', 'm', 'a']);
   });
 });

@@ -89,6 +89,8 @@ export interface PlaylistPanelProps {
   onSetPlaylistTracks?: (playlistId: string, trackIds: string[]) => void;
   /** Playlists could not be written to this device (quota / private mode). */
   playlistsStorageError?: boolean;
+  /** The library is still loading or expanding releases into tracks. */
+  libraryLoading?: boolean;
 }
 
 export const PlaylistPanel = memo(function PlaylistPanel({
@@ -127,6 +129,7 @@ export const PlaylistPanel = memo(function PlaylistPanel({
   onMoveTrackInPlaylist,
   onSetPlaylistTracks,
   playlistsStorageError = false,
+  libraryLoading = false,
 }: PlaylistPanelProps) {
   const isDocked = variant === 'docked';
   const [tab, setTab] = useState<'queue' | 'playlists'>(initialTab);
@@ -932,6 +935,7 @@ export const PlaylistPanel = memo(function PlaylistPanel({
             onDelete={editorHandlers.onDelete}
             readTrackIds={editorHandlers.readTrackIds}
             showUndo={showUndo}
+            libraryLoading={libraryLoading}
           />
           </div>
         ) : (

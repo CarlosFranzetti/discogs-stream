@@ -221,25 +221,26 @@ describe('formatRuntime', () => {
   });
 });
 
-describe('case and disambiguation folding', () => {
-  it('groups labels case-insensitively and ignores a " (2)" suffix, showing the first spelling', () => {
+describe('case folding', () => {
+  it('groups labels case-insensitively, showing the first spelling, and keeps numbered labels apart', () => {
     const tracks = [
       mk({ label: 'Planet E' }),
-      mk({ label: 'planet e (2)' }),
-      mk({ label: 'PLANET E' }),
-      mk({ label: 'Tresor' }),
+      mk({ label: 'planet e' }),
+      mk({ label: ' PLANET E ' }),
+      mk({ label: 'Fire (2)' }),
+      mk({ label: 'Fire (3)' }),
     ];
     const opts = facetOptions(tracks, [], EMPTY_FACETS, 'label');
-    expect(opts.map((o) => [o.value, o.count])).toEqual([['Planet E', 3], ['Tresor', 1]]);
+    expect(opts.map((o) => [o.value, o.count])).toEqual([['Planet E', 3], ['Fire (2)', 1], ['Fire (3)', 1]]);
   });
 
   it('matches a selection stored as a display value against differently written tracks', () => {
-    const tracks = [mk({ label: 'Planet E' }), mk({ label: 'planet e (2)' }), mk({ label: 'Tresor' })];
+    const tracks = [mk({ label: 'Planet E' }), mk({ label: 'planet e' }), mk({ label: 'Tresor' })];
     const selections = sel({ label: ['Planet E'] });
     expect(filterTracks(tracks, [], selections)).toHaveLength(2);
     expect(matchesFacets(tracks[1], selections)).toBe(true);
     // a selection written another way still matches, and is marked selected in the options
-    const other = sel({ label: ['PLANET E (3)'] });
+    const other = sel({ label: ['PLANET E'] });
     expect(filterTracks(tracks, [], other)).toHaveLength(2);
     const opts = facetOptions(tracks, [], other, 'label');
     expect(opts.find((o) => o.value === 'Planet E')?.selected).toBe(true);
@@ -252,7 +253,7 @@ describe('case and disambiguation folding', () => {
   });
 
   it('facetsWithChoices needs two distinct folded values', () => {
-    const same = [mk({ label: 'Tresor' }), mk({ label: 'tresor (2)' })];
+    const same = [mk({ label: 'Tresor' }), mk({ label: 'tresor' })];
     expect(facetsWithChoices(same)).not.toContain('label');
     const diff = [mk({ label: 'Tresor' }), mk({ label: 'Planet E', genre: 'House', year: 2001, country: 'US' })];
     expect(facetsWithChoices(diff)).toEqual(['genre', 'label', 'decade', 'country']);

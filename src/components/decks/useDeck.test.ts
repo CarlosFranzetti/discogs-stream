@@ -116,6 +116,47 @@ describe('useDeck', () => {
     expect(p.pauseVideo).toHaveBeenCalled();
   });
 
+  it('Play pressed during a CUE hold latches: the deck keeps playing after release', async () => {
+    const { hook, p } = await setup();
+    act(() => p.emit(5));
+    act(() => hook.result.current[1].cuePress()); // at the cue point: preview
+    act(() => p.emit(1));
+    p.pauseVideo.mockClear();
+    act(() => hook.result.current[1].toggle());
+    expect(p.pauseVideo).not.toHaveBeenCalled();
+    act(() => hook.result.current[1].cueRelease());
+    expect(p.pauseVideo).not.toHaveBeenCalled();
+    expect(hook.result.current[0].status).toBe('playing');
+  });
+
+  it('counts as live from the Play press, before the player reports playing', async () => {
+    const { hook, p } = await setup();
+    act(() => p.emit(5));
+    act(() => hook.result.current[1].play());
+    expect(hook.result.current[1].canLoad()).toBe(false);
+    await act(async () => {
+      await hook.result.current[1].load({ ...track, id: 't2' });
+    });
+    expect(hook.result.current[0].track?.id).toBe('t1');
+    // Pausing releases it again.
+    act(() => hook.result.current[1].pause());
+    expect(hook.result.current[1].canLoad()).toBe(true);
+  });
+
+  it('a Play press the player never answers does not lock the deck for good', async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook, p } = await setup();
+      act(() => p.emit(5));
+      act(() => hook.result.current[1].play());
+      expect(hook.result.current[1].canLoad()).toBe(false);
+      act(() => { vi.advanceTimersByTime(4100); });
+      expect(hook.result.current[1].canLoad()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows a retryable error when the API never loads, and retry works', async () => {
     loaderImpl = () => Promise.reject(new Error('blocked'));
     const { hook } = await setup();
