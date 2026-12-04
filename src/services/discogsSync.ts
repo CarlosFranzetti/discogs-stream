@@ -24,6 +24,8 @@ export interface DiscogsSyncDeps {
   loadTracks: (ownerKey: string) => Promise<TrackCacheRow[]>;
 }
 
+type ListSource = 'collection' | 'wantlist';
+
 export interface SyncProgress {
   phase: 'starting' | 'collection' | 'wantlist' | 'reconciling' | 'done' | 'error';
   collected: number;
@@ -87,9 +89,14 @@ export async function runDiscogsSync(
   try {
     // ---- Pull cached state first (so we can diff for soft-delete) ----
     const existingRows = await loadTracks(ownerKey);
-    const existingReleaseIds = new Set(
-      existingRows.map((r) => r.release_id).filter((id): id is number => Number.isFinite(id))
-    );
+    // Reconciled per source: a release that moved between wantlist and
+    // collection is "removed" from the list it left.
+    const existingBySource: Record<ListSource, Set<number>> = { collection: new Set(), wantlist: new Set() };
+    for (const r of existingRows) {
+      if ((r.source === 'collection' || r.source === 'wantlist') && typeof r.release_id === 'number' && Number.isFinite(r.release_id)) {
+        existingBySource[r.source].add(r.release_id);
+      }
+    }
 
     // ---- Fetch full collection (isolated — a wantlist failure must not lose this) ----
     let collectionTracks: Track[] = [];
@@ -155,26 +162,47 @@ export async function runDiscogsSync(
 
     // ---- Reconcile: soft-delete releases removed remotely ----
     onProgress?.({ phase: 'reconciling', collected: upserted });
-    const remoteReleaseIds = new Set<number>();
+    const remoteBySource: Record<ListSource, Set<number>> = { collection: new Set(), wantlist: new Set() };
     for (const t of collectionTracks) {
-      if (typeof t.discogsReleaseId === 'number') remoteReleaseIds.add(t.discogsReleaseId);
+      if (typeof t.discogsReleaseId === 'number') remoteBySource.collection.add(t.discogsReleaseId);
     }
     for (const t of wantlistTracks) {
-      if (typeof t.discogsReleaseId === 'number') remoteReleaseIds.add(t.discogsReleaseId);
+      if (typeof t.discogsReleaseId === 'number') remoteBySource.wantlist.add(t.discogsReleaseId);
     }
 
     // Only reconcile when BOTH lists fetched successfully — otherwise a failed or
     // partial fetch would soft-delete releases that are actually still present.
-    const removed = (collectionOk && wantlistOk)
-      ? Array.from(existingReleaseIds).filter((id) => !remoteReleaseIds.has(id))
-      : [];
-    if (removed.length > 0) {
-      // Soft-delete via edge function — discogs_track_cache is RLS-locked to
-      // service_role, so the browser cannot update it directly (D-05).
-      const res = (await callDiscogsApi(session, username, 'soft_delete_releases', {
-        release_ids: removed,
-      })) as { softDeleted?: number };
-      softDeleted = res?.softDeleted || 0;
+    if (collectionOk && wantlistOk) {
+      // Soft-delete goes through the edge function: discogs_track_cache is
+      // RLS-locked to service_role, so the browser cannot update it (D-05).
+      for (const source of ['collection', 'wantlist'] as const) {
+        const other = source === 'collection' ? 'wantlist' : 'collection';
+        const removed = Array.from(existingBySource[source]).filter((id) => !remoteBySource[source].has(id));
+        // Gone from Discogs altogether: every row for the release goes.
+        const gone = removed.filter((id) => !remoteBySource[other].has(id));
+        // Still in the other list (bought from the wantlist, say): only this
+        // list's rows go. This needs the source-scoped action; a function
+        // build without it answers 400, and the rows are then left as they
+        // are rather than risking the other list's rows.
+        const moved = removed.filter((id) => remoteBySource[other].has(id));
+        if (gone.length > 0) {
+          const res = (await callDiscogsApi(session, username, 'soft_delete_releases', {
+            release_ids: gone,
+          })) as { softDeleted?: number };
+          softDeleted += res?.softDeleted || 0;
+        }
+        if (moved.length > 0) {
+          try {
+            const res = (await callDiscogsApi(session, username, 'soft_delete_source_releases', {
+              release_ids: moved,
+              source,
+            })) as { softDeleted?: number };
+            softDeleted += res?.softDeleted || 0;
+          } catch (e) {
+            console.warn('source-scoped soft delete unavailable; rows left in place', e);
+          }
+        }
+      }
     }
 
     // ---- Stamp last_sync_at (server-side; user_tokens is RLS-locked) ----

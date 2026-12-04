@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Track } from '@/types/track';
 import { PlaylistPanel } from './PlaylistPanel';
@@ -92,5 +93,49 @@ describe('PlaylistPanel — docked view', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Set opener/ }));
     expect(onOpenPlaylistChange).toHaveBeenLastCalledWith('pl-1');
     expect(screen.getByText(/set length 10:00/)).toBeInTheDocument();
+  });
+});
+
+describe('PlaylistPanel — playlists data safety', () => {
+  const pl = (trackIds: string[]) => ({ id: 'pl-1', name: 'Set', trackIds, createdAt: '', updatedAt: '' });
+
+  it('shows a notice in the Playlists tab when playlists could not be saved', () => {
+    setup({ initialTab: 'playlists', userPlaylists: [pl(['c1'])], playlistsStorageError: true });
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not be saved on this device/);
+  });
+
+  it('shows no notice when storage is fine', () => {
+    setup({ initialTab: 'playlists', userPlaylists: [pl(['c1'])] });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says how many tracks are missing and removes them with an Undo that keeps other edits', () => {
+    const lib = [...library, track('c3', 'collection')];
+    const onSet = vi.fn();
+    let setIds: (ids: string[]) => void = () => {};
+    function Harness() {
+      const [ids, set] = useState(['c1', 'gone-1', 'w1', 'gone-2']);
+      setIds = set;
+      return (
+        <PlaylistPanel
+          variant="docked" initialTab="playlists" playlist={lib} libraryTracks={lib} currentIndex={0}
+          onSelectTrack={() => {}} isDiscogsAuthenticated={false} onDisconnectDiscogs={() => {}}
+          isUserLoggedIn={false} onSignOut={() => {}}
+          userPlaylists={[pl(ids)]}
+          onSetPlaylistTracks={(id, next) => { onSet(id, next); set(next); }}
+        />
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: /^Set/ }));
+    expect(screen.getByText(/2 tracks are not in the library right now/)).toBeInTheDocument();
+    expect(screen.queryByText(/will reappear/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove missing' }));
+    expect(onSet).toHaveBeenLastCalledWith('pl-1', ['c1', 'w1']);
+    expect(screen.getByRole('status')).toHaveTextContent('Removed 2 missing tracks');
+    // another pane added a track meanwhile; Undo must keep it
+    act(() => setIds(['c1', 'w1', 'c3']));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(onSet).toHaveBeenLastCalledWith('pl-1', ['c1', 'gone-1', 'w1', 'gone-2', 'c3']);
   });
 });

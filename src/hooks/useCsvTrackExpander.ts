@@ -85,11 +85,28 @@ export function useCsvTrackExpander() {
       : releasePlaceholder.artist;
 
     const tracks: Track[] = [];
+    // Positions are reserved up front so a fallback for a blank position can
+    // never take one that a real position (anywhere in the release) uses.
+    const taken = new Set(playableTracks.map((t) => (t.position || '').trim()).filter(Boolean));
+    const seenReal = new Set<string>();
+    const uniquePosition = (base: string): string => {
+      let candidate = base;
+      for (let n = 2; taken.has(candidate); n++) candidate = `${base}-${n}`;
+      return candidate;
+    };
     let idx = 0;
     for (const t of playableTracks) {
       const title = (t.title || '').trim();
       const pos = (t.position || '').trim();
-      const position = pos || String(idx + 1);
+      // First use of a real position keeps it unchanged (ids are stored in playlists).
+      let position: string;
+      if (pos) {
+        position = seenReal.has(pos) ? uniquePosition(pos) : pos;
+        seenReal.add(pos);
+      } else {
+        position = uniquePosition(String(idx + 1));
+      }
+      taken.add(position);
       const duration = parseDiscogsDurationToSeconds(t.duration || '') ?? 240;
       const trackArtist = t.artists?.[0]?.name
         ? cleanName(t.artists[0].name)

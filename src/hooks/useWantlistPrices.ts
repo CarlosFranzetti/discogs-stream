@@ -11,6 +11,8 @@ export type { MarketplaceStats };
 
 /** Local gap between drain steps (ms). Pacing is enforced by the shared queue, so none is needed here. */
 const REQUEST_INTERVAL_MS = 0;
+/** A failed or dropped lookup may be requested again after this long. */
+const RETRY_COOLDOWN_MS = 60_000;
 
 /**
  * Batches Discogs marketplace price lookups for a list of releases (e.g. the
@@ -47,6 +49,8 @@ export function useWantlistPrices(): {
   const priceMap = useRef<Map<number, MarketplaceStats>>(new Map());
   // IDs we've already queued or fetched — prevents duplicate work.
   const requested = useRef<Set<number>>(new Set());
+  // Failed or dropped lookups may be asked for again, but not before this time.
+  const retryNotBefore = useRef<Map<number, number>>(new Map());
   const queue = useRef<number[]>([]);
   const draining = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -67,16 +71,23 @@ export function useWantlistPrices(): {
     if (next === undefined) return;
 
     draining.current = true;
+    const markFailed = (id: number) => {
+      requested.current.delete(id);
+      retryNotBefore.current.set(id, Date.now() + RETRY_COOLDOWN_MS);
+    };
     getMarketplaceStats(next)
       .then((stats) => {
         if (!mounted.current) return;
         if (stats) {
           priceMap.current.set(next, stats);
           setVersion((v) => v + 1);
+        } else {
+          markFailed(next);
         }
       })
       .catch(() => {
-        /* getMarketplaceStats already logs; a failed lookup just stays unresolved */
+        // getMarketplaceStats already logs; the id becomes retryable after a cooldown.
+        markFailed(next);
       })
       .finally(() => {
         draining.current = false;
@@ -91,6 +102,11 @@ export function useWantlistPrices(): {
     let added = false;
     for (const id of releaseIds) {
       if (!Number.isFinite(id) || requested.current.has(id)) continue;
+      const notBefore = retryNotBefore.current.get(id);
+      if (notBefore !== undefined) {
+        if (Date.now() < notBefore) continue;
+        retryNotBefore.current.delete(id);
+      }
       requested.current.add(id);
       queue.current.push(id);
       added = true;

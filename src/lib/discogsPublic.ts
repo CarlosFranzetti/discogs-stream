@@ -9,11 +9,13 @@
  * Rules: one request in flight; high > normal > low, FIFO within a priority;
  * identical requests share one promise; a server cache hit (`x-cache: hit`)
  * costs no Discogs quota so the next request starts at once, otherwise we wait
- * `minGapMs`; 429 (Retry-After) and 502/503/504/network errors pause the whole
- * queue (backoff 5s, 10s, 20s) and retry at the front of their priority, at most
- * 3 attempts; other 4xx reject immediately. After a request exhausts its
- * attempts it is rejected, but the pause it caused still applies to the rest.
- * While paused, low-priority entries older than 60s are dropped.
+ * `minGapMs`; 429 (Retry-After, clamped 5-120s) pauses the whole queue and
+ * retries at the front of its priority. 502/503/504/network errors/20s timeouts
+ * pause the queue for a step that belongs to the entry (5s, 10s, 20s by its own
+ * attempt count, never above 60s) and retry at the front, at most 3 attempts;
+ * the step never carries from one entry to the next. An entry that exhausts its
+ * attempts is rejected and leaves only a short (5s) shared pause. Other 4xx
+ * reject immediately. While paused, low-priority entries older than 60s are dropped.
  */
 
 export type DiscogsPriority = 'high' | 'normal' | 'low';
@@ -50,6 +52,9 @@ interface Entry {
 const RANK: Record<DiscogsPriority, number> = { high: 0, normal: 1, low: 2 };
 const MAX_ATTEMPTS = 3;
 const BACKOFF_BASE_MS = 5000;
+const BACKOFF_MAX_MS = 60_000;
+const FAILED_ENTRY_PAUSE_MS = 5000;
+const REQUEST_TIMEOUT_MS = 20_000;
 const STALE_LOW_MS = 60_000;
 
 let cfg: Required<Overrides> = defaults();
@@ -58,7 +63,6 @@ let byKey = new Map<string, Entry>();
 let inFlight: Entry | null = null;
 let pausedUntil = 0;
 let nextAllowedAt = 0;
-let backoffStep = 0;
 let seq = 0;
 let frontSeq = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -86,7 +90,6 @@ export function __resetDiscogsPublic(): void {
   inFlight = null;
   pausedUntil = 0;
   nextAllowedAt = 0;
-  backoffStep = 0;
   seq = 0;
   frontSeq = 0;
   cfg = defaults();
@@ -179,6 +182,16 @@ function pauseFor(ms: number): void {
   pausedUntil = Math.max(pausedUntil, cfg.now() + ms);
 }
 
+/** Pause step for one failed attempt of this entry; independent of other entries. */
+function backoffMs(entry: Entry): number {
+  return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** (entry.attempts - 1));
+}
+
+function failAttempt(entry: Entry, err: DiscogsPublicError): void {
+  pauseFor(entry.attempts >= MAX_ATTEMPTS ? FAILED_ENTRY_PAUSE_MS : backoffMs(entry));
+  retryOrFail(entry, err);
+}
+
 function retryOrFail(entry: Entry, err: DiscogsPublicError): void {
   inFlight = null;
   if (entry.attempts >= MAX_ATTEMPTS) {
@@ -194,21 +207,35 @@ async function run(entry: Entry): Promise<void> {
   inFlight = entry;
   entry.attempts++;
   const url = `${import.meta.env.VITE_SUPABASE_URL as string}/functions/v1/discogs-public`;
+  const ctl = new AbortController();
+  let tid: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, rej) => {
+    tid = cfg.setTimeout(() => {
+      ctl.abort();
+      rej(new DiscogsPublicError('discogs-public request timed out', 0));
+    }, REQUEST_TIMEOUT_MS);
+  });
+  timeout.catch(() => {}); // a late timeout after settle must not surface as unhandled
+  const stopTimer = () => { if (tid !== undefined) globalThis.clearTimeout(tid); };
   let res: Response;
   try {
-    res = await cfg.fetch(url, {
+    const req = cfg.fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(entry.request),
+      signal: ctl.signal,
     });
+    req.catch(() => {}); // the abandoned fetch rejects on abort
+    res = await Promise.race([req, timeout]);
   } catch (e) {
-    const delay = BACKOFF_BASE_MS * 2 ** backoffStep++;
-    pauseFor(delay);
-    retryOrFail(entry, new DiscogsPublicError(e instanceof Error ? e.message : 'network error', 0));
+    stopTimer();
+    failAttempt(entry, e instanceof DiscogsPublicError ? e
+      : new DiscogsPublicError(e instanceof Error ? e.message : 'network error', 0));
     return;
   }
 
   if (res.status === 429) {
+    stopTimer();
     const secs = Number(res.headers.get('Retry-After'));
     const clamped = Math.min(120, Math.max(5, Number.isFinite(secs) && secs > 0 ? secs : 30));
     pauseFor(clamped * 1000);
@@ -216,25 +243,30 @@ async function run(entry: Entry): Promise<void> {
     return;
   }
   if (res.status === 502 || res.status === 503 || res.status === 504) {
-    pauseFor(BACKOFF_BASE_MS * 2 ** backoffStep++);
-    retryOrFail(entry, new DiscogsPublicError(`discogs-public upstream error (${res.status})`, res.status));
+    stopTimer();
+    failAttempt(entry, new DiscogsPublicError(`discogs-public upstream error (${res.status})`, res.status));
     return;
   }
 
   // Final outcome for this request (success or non-retryable error).
-  backoffStep = res.ok ? 0 : backoffStep;
   nextAllowedAt = res.headers.get('x-cache') === 'hit' ? cfg.now() : cfg.now() + cfg.minGapMs;
   let outcome: () => void;
   if (res.ok) {
     try {
-      const body: unknown = await res.json();
+      const body: unknown = await Promise.race([res.json(), timeout]);
       outcome = () => entry.resolve(body);
-    } catch {
+    } catch (e) {
+      if (e instanceof DiscogsPublicError) {
+        stopTimer();
+        failAttempt(entry, e);
+        return;
+      }
       outcome = () => entry.reject(new DiscogsPublicError('invalid JSON from discogs-public', res.status));
     }
   } else {
     outcome = () => entry.reject(new DiscogsPublicError(`discogs-public error (${res.status})`, res.status));
   }
+  stopTimer();
   inFlight = null;
   settle(entry, outcome);
   pump();

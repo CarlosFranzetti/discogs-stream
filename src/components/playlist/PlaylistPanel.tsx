@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Track } from '@/types/track';
 import {
@@ -10,8 +10,8 @@ import { useWantlistPrices } from '@/hooks/useWantlistPrices';
 import type { UserPlaylist } from '@/hooks/useUserPlaylists';
 import type { ContextStart } from '@/hooks/usePlayer';
 import {
-  EMPTY_FACETS, FACET_KEYS, countSelected, facetOptions, filterTracks, formatRuntime,
-  parseSearchTerms, type FacetKey, type FacetSelections,
+  EMPTY_FACETS, countSelected, facetsWithChoices, filterTracks, formatRuntime,
+  parseSearchTerms, textCollator, FACET_KEYS, type FacetKey, type FacetSelections,
 } from '@/lib/facets';
 import { getTrackDragData, hasTrackDragData, setTrackDragData } from '@/lib/dnd';
 import { FacetRail, type PickerTarget, type SortKey } from './FacetRail';
@@ -87,6 +87,8 @@ export interface PlaylistPanelProps {
   onRemoveTrackFromPlaylist?: (playlistId: string, trackId: string) => void;
   onMoveTrackInPlaylist?: (playlistId: string, trackId: string, beforeTrackId: string | null) => void;
   onSetPlaylistTracks?: (playlistId: string, trackIds: string[]) => void;
+  /** Playlists could not be written to this device (quota / private mode). */
+  playlistsStorageError?: boolean;
 }
 
 export const PlaylistPanel = memo(function PlaylistPanel({
@@ -124,6 +126,7 @@ export const PlaylistPanel = memo(function PlaylistPanel({
   onRemoveTrackFromPlaylist,
   onMoveTrackInPlaylist,
   onSetPlaylistTracks,
+  playlistsStorageError = false,
 }: PlaylistPanelProps) {
   const isDocked = variant === 'docked';
   const [tab, setTab] = useState<'queue' | 'playlists'>(initialTab);
@@ -173,12 +176,12 @@ export const PlaylistPanel = memo(function PlaylistPanel({
   }, [playlist]);
 
   // Facets worth a chip: two or more values in the queue, or already applied.
+  // One pass over the queue, and only when the queue itself changes — not on
+  // every selection change.
+  const choiceFacets = useMemo(() => facetsWithChoices(playlist), [playlist]);
   const availableFacets = useMemo(
-    () => FACET_KEYS.filter(
-      (facet) => facetSelections[facet].length > 0
-        || facetOptions(playlist, [], EMPTY_FACETS, facet).length >= 2
-    ),
-    [playlist, facetSelections],
+    () => FACET_KEYS.filter((facet) => facetSelections[facet].length > 0 || choiceFacets.includes(facet)),
+    [choiceFacets, facetSelections],
   );
 
   const activeFacetCount = countSelected(facetSelections);
@@ -197,7 +200,7 @@ export const PlaylistPanel = memo(function PlaylistPanel({
       const va = sortValue(a, sortBy);
       const vb = sortValue(b, sortBy);
       if (typeof va === 'number' && typeof vb === 'number') return va - vb;
-      return String(va).localeCompare(String(vb));
+      return textCollator.compare(String(va), String(vb));
     });
   }, [displayedPlaylist, sortBy]);
 
@@ -407,6 +410,42 @@ export const PlaylistPanel = memo(function PlaylistPanel({
       showNotice(`Added ${title ? `“${title}”` : 'track'} to ${target.name}`);
     },
   });
+
+  // Callbacks for the editor, stable for as long as the same playlist is open
+  // (they read the latest props through `latest`), so memoised rows keep their
+  // identity across panel renders. They close over the playlist id, so an Undo
+  // still reaches the right playlist after the editor has been left.
+  const latest = useRef({
+    userPlaylists, onClose, onPlayPlaylist, onRenamePlaylist, onMoveTrackInPlaylist,
+    onSetPlaylistTracks, onAddTrackToPlaylist, onRemoveTrackFromPlaylist, handleDeletePlaylist,
+  });
+  latest.current = {
+    userPlaylists, onClose, onPlayPlaylist, onRenamePlaylist, onMoveTrackInPlaylist,
+    onSetPlaylistTracks, onAddTrackToPlaylist, onRemoveTrackFromPlaylist, handleDeletePlaylist,
+  };
+  const editorHandlers = useMemo(() => {
+    const id = openPlaylistId ?? '';
+    return {
+      onBack: () => setOpenPlaylistId(null),
+      onPlay: (start?: ContextStart) => { latest.current.onPlayPlaylist?.(id, start); latest.current.onClose?.(); },
+      onRename: (name: string) => latest.current.onRenamePlaylist?.(id, name),
+      onMove: (trackId: string, beforeId: string | null) =>
+        latest.current.onMoveTrackInPlaylist?.(id, trackId, beforeId),
+      onSetTracks: (ids: string[]) => latest.current.onSetPlaylistTracks?.(id, ids),
+      onAdd: (trackId: string) => {
+        // An Undo still on screen holds the track list from before this
+        // add; clear it so it cannot be applied over the new track.
+        setNotice(null);
+        latest.current.onAddTrackToPlaylist?.(id, trackId);
+      },
+      onRemove: (trackId: string) => latest.current.onRemoveTrackFromPlaylist?.(id, trackId),
+      onDelete: () => {
+        const target = latest.current.userPlaylists.find((p) => p.id === id);
+        if (target) latest.current.handleDeletePlaylist(target);
+      },
+      readTrackIds: () => latest.current.userPlaylists.find((p) => p.id === id)?.trackIds ?? [],
+    };
+  }, [openPlaylistId]);
 
   const pickerOpen = tab === 'queue' && pickerTarget !== null;
   const hasQuery = searchTerms.length > 0 || activeFacetCount > 0;
@@ -883,19 +922,15 @@ export const PlaylistPanel = memo(function PlaylistPanel({
             isActive={openPlaylist.id === activePlaylistId}
             currentTrackId={playlist[currentIndex]?.id ?? null}
             isTight={isTight}
-            onBack={() => setOpenPlaylistId(null)}
-            onPlay={(start) => { onPlayPlaylist?.(openPlaylist.id, start); onClose?.(); }}
-            onRename={(name) => onRenamePlaylist?.(openPlaylist.id, name)}
-            onMove={(trackId, beforeId) => onMoveTrackInPlaylist?.(openPlaylist.id, trackId, beforeId)}
-            onSetTracks={(ids) => onSetPlaylistTracks?.(openPlaylist.id, ids)}
-            onAdd={(trackId) => {
-              // An Undo still on screen holds the track list from before this
-              // add; running it afterwards would silently drop the new track.
-              setNotice(null);
-              onAddTrackToPlaylist?.(openPlaylist.id, trackId);
-            }}
-            onRemove={(trackId) => onRemoveTrackFromPlaylist?.(openPlaylist.id, trackId)}
-            onDelete={() => handleDeletePlaylist(openPlaylist)}
+            onBack={editorHandlers.onBack}
+            onPlay={editorHandlers.onPlay}
+            onRename={editorHandlers.onRename}
+            onMove={editorHandlers.onMove}
+            onSetTracks={editorHandlers.onSetTracks}
+            onAdd={editorHandlers.onAdd}
+            onRemove={editorHandlers.onRemove}
+            onDelete={editorHandlers.onDelete}
+            readTrackIds={editorHandlers.readTrackIds}
             showUndo={showUndo}
           />
           </div>
@@ -903,6 +938,11 @@ export const PlaylistPanel = memo(function PlaylistPanel({
           /* ─────────── Playlists tab: the list ─────────── */
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain" style={{ WebkitOverflowScrolling: 'touch' }}>
             <div className="p-4 space-y-3">
+              {playlistsStorageError && (
+                <p role="alert" className="text-[11px] leading-snug text-destructive bg-destructive/10 rounded-md px-3 py-2">
+                  Playlists could not be saved on this device (storage is full or blocked). They will be lost when you close the tab.
+                </p>
+              )}
               {onCreatePlaylist && (
                 <div className="flex items-center gap-1.5">
                   <input

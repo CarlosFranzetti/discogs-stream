@@ -40,17 +40,31 @@ export function readDiscogsCache(username: string): DiscogsTracksCache | null {
   }
 }
 
+/**
+ * Largest library kept in this cache. A track serialises to roughly 900
+ * bytes and browsers allow about 5 MB per origin, so a bigger library cannot
+ * fit; it is skipped before paying for the serialisation (the cloud cache
+ * covers it).
+ */
+export const MAX_LOCALLY_CACHED_TRACKS = 4500;
+
 export function writeDiscogsCache(
   username: string,
   discogsTracks: Track[],
-  playableTracks: Track[]
+  // Kept for callers; the library is stored once. `playableTracks` in the
+  // stored shape stays an (empty) array so older builds can still read it.
+  _playableTracks?: Track[]
 ) {
   if (!username || typeof window === 'undefined') return;
 
   try {
+    if (discogsTracks.length > MAX_LOCALLY_CACHED_TRACKS) {
+      localStorage.removeItem(getCacheKey(username));
+      return;
+    }
     const payload: DiscogsTracksCache = {
       discogsTracks,
-      playableTracks,
+      playableTracks: [],
       updatedAt: Date.now(),
     };
 

@@ -1,87 +1,117 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { Track } from '@/types/track';
 import { parseDiscogsCSV } from '@/lib/csvParser';
 
 const STORAGE_KEY_COLLECTION = 'csv_collection';
 const STORAGE_KEY_WANTLIST = 'csv_wantlist';
 
-export function useCSVCollection() {
-  const [collection, setCollection] = useState<Track[]>(() => {
-    const stored = localStorage.getItem(STORAGE_KEY_COLLECTION);
-    if (!stored) return [];
-    try {
-      return JSON.parse(stored);
-    } catch (e) {
-      console.error('Failed to parse stored collection', e);
-      localStorage.removeItem(STORAGE_KEY_COLLECTION);
-      return [];
-    }
-  });
+const SAVE_FAILED = 'Could not save to this device (storage is full or blocked). The library works until you close the tab.';
 
-  const [wantlist, setWantlist] = useState<Track[]>(() => {
-    const stored = localStorage.getItem(STORAGE_KEY_WANTLIST);
+/** Stored tracks, or [] when storage is blocked, unparsable or not an array of objects with a string id. */
+function readTracks(key: string): Track[] {
+  try {
+    const stored = localStorage.getItem(key);
     if (!stored) return [];
-    try {
-      return JSON.parse(stored);
-    } catch (e) {
-      console.error('Failed to parse stored wantlist', e);
-      localStorage.removeItem(STORAGE_KEY_WANTLIST);
-      return [];
-    }
-  });
+    const parsed: unknown = JSON.parse(stored);
+    if (!Array.isArray(parsed)) return [];
+    const ok = parsed.every(
+      (t) => typeof t === 'object' && t !== null && typeof (t as { id?: unknown }).id === 'string',
+    );
+    return ok ? (parsed as Track[]) : [];
+  } catch (e) {
+    console.error(`Failed to read ${key} from storage`, e);
+    return [];
+  }
+}
+
+/** Returns false when the write failed (quota, private mode, blocked storage). */
+function writeTracks(key: string, tracks: Track[]): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(tracks));
+    return true;
+  } catch (e) {
+    console.error(`Failed to save ${key} to storage`, e);
+    return false;
+  }
+}
+
+function removeKey(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* storage blocked: nothing stored to remove */
+  }
+}
+
+export function useCSVCollection() {
+  const [collection, setCollection] = useState<Track[]>(() => readTracks(STORAGE_KEY_COLLECTION));
+  const [wantlist, setWantlist] = useState<Track[]>(() => readTracks(STORAGE_KEY_WANTLIST));
 
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const loadCollectionCSV = useCallback(async (file: File) => {
-    setIsLoading(true);
-    setError(null);
+  // updateTrack marks a list dirty; the effects below persist it outside the state updater.
+  const dirty = useRef({ collection: false, wantlist: false });
 
-    try {
-      const content = await file.text();
-      const tracks = parseDiscogsCSV(content, 'collection');
+  useEffect(() => {
+    if (!dirty.current.collection) return;
+    dirty.current.collection = false;
+    if (!writeTracks(STORAGE_KEY_COLLECTION, collection)) setError(SAVE_FAILED);
+  }, [collection]);
 
-      localStorage.setItem(STORAGE_KEY_COLLECTION, JSON.stringify(tracks));
-      setCollection(tracks);
+  useEffect(() => {
+    if (!dirty.current.wantlist) return;
+    dirty.current.wantlist = false;
+    if (!writeTracks(STORAGE_KEY_WANTLIST, wantlist)) setError(SAVE_FAILED);
+  }, [wantlist]);
 
-      return tracks;
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to parse CSV file';
-      setError(errorMessage);
-      throw new Error(errorMessage);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const loadCSV = useCallback(
+    async (
+      file: File,
+      source: 'collection' | 'wantlist',
+      key: string,
+      set: (t: Track[]) => void,
+    ): Promise<Track[]> => {
+      setIsLoading(true);
+      setError(null);
+      try {
+        let tracks: Track[];
+        try {
+          const content = await file.text();
+          tracks = parseDiscogsCSV(content, source);
+        } catch (err) {
+          const errorMessage = err instanceof Error ? err.message : 'Failed to parse CSV file';
+          setError(errorMessage);
+          throw new Error(errorMessage);
+        }
+        dirty.current[source] = false;
+        set(tracks);
+        if (!writeTracks(key, tracks)) setError(SAVE_FAILED);
+        return tracks;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [],
+  );
 
-  const loadWantlistCSV = useCallback(async (file: File) => {
-    setIsLoading(true);
-    setError(null);
+  const loadCollectionCSV = useCallback(
+    (file: File) => loadCSV(file, 'collection', STORAGE_KEY_COLLECTION, setCollection),
+    [loadCSV],
+  );
 
-    try {
-      const content = await file.text();
-      const tracks = parseDiscogsCSV(content, 'wantlist');
-
-      localStorage.setItem(STORAGE_KEY_WANTLIST, JSON.stringify(tracks));
-      setWantlist(tracks);
-
-      return tracks;
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to parse CSV file';
-      setError(errorMessage);
-      throw new Error(errorMessage);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const loadWantlistCSV = useCallback(
+    (file: File) => loadCSV(file, 'wantlist', STORAGE_KEY_WANTLIST, setWantlist),
+    [loadCSV],
+  );
 
   const clearCollection = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY_COLLECTION);
+    removeKey(STORAGE_KEY_COLLECTION);
     setCollection([]);
   }, []);
 
   const clearWantlist = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY_WANTLIST);
+    removeKey(STORAGE_KEY_WANTLIST);
     setWantlist([]);
   }, []);
 
@@ -97,7 +127,7 @@ export function useCSVCollection() {
       if (idx === -1) return prev;
       const newCollection = [...prev];
       newCollection[idx] = updatedTrack;
-      localStorage.setItem(STORAGE_KEY_COLLECTION, JSON.stringify(newCollection));
+      dirty.current.collection = true;
       return newCollection;
     });
 
@@ -107,7 +137,7 @@ export function useCSVCollection() {
       if (idx === -1) return prev;
       const newWantlist = [...prev];
       newWantlist[idx] = updatedTrack;
-      localStorage.setItem(STORAGE_KEY_WANTLIST, JSON.stringify(newWantlist));
+      dirty.current.wantlist = true;
       return newWantlist;
     });
   }, []);

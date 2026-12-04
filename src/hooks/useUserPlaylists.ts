@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Track } from '@/types/track';
 
 /**
@@ -41,37 +41,167 @@ export function moveItem<T>(items: T[], from: number, to: number): T[] {
   return next;
 }
 
-function readStored(): UserPlaylist[] {
+/**
+ * Inverse of one remove or move, applied to the list as it is NOW (which may
+ * have been edited elsewhere since). `pre` is the list before the operation.
+ * Remove: puts `id` back before the first of its old followers that is still
+ * present (end if none); a no-op when it is already there. Move: puts `id`
+ * back the same way; a no-op when it is gone. Returns the new list, or `current`
+ * itself when there is nothing to do.
+ */
+export function undoRemoveOrMove(
+  current: string[],
+  pre: string[],
+  id: string,
+  kind: 'remove' | 'move',
+): string[] {
+  const present = current.includes(id);
+  if (kind === 'remove' && present) return current;
+  if (kind === 'move' && !present) return current;
+  const rest = present ? current.filter((t) => t !== id) : current;
+  const restSet = new Set(rest);
+  const from = pre.indexOf(id);
+  let at = rest.length;
+  if (from !== -1) {
+    for (let i = from + 1; i < pre.length; i++) {
+      if (restSet.has(pre[i])) { at = rest.indexOf(pre[i]); break; }
+    }
+  }
+  const next = [...rest.slice(0, at), id, ...rest.slice(at)];
+  return next.length === current.length && next.every((t, i) => t === current[i]) ? current : next;
+}
+
+/**
+ * Inverse of "remove missing": brings `missing` ids back in their old places
+ * (per `pre`) without discarding anything added since.
+ */
+export function undoRemoveMissing(current: string[], pre: string[], missing: string[]): string[] {
+  const missingSet = new Set(missing);
+  const currentSet = new Set(current);
+  const preSet = new Set(pre);
+  return [
+    ...pre.filter((id) => missingSet.has(id) || currentSet.has(id)),
+    ...current.filter((id) => !preSet.has(id)),
+  ];
+}
+
+function isPlaylist(p: unknown): p is UserPlaylist {
+  const q = p as Partial<UserPlaylist> | null;
+  return !!q && typeof q.id === 'string' && typeof q.name === 'string' && Array.isArray(q.trackIds);
+}
+
+interface StoredRead {
+  playlists: UserPlaylist[];
+  /** Raw blob that could not be fully understood (kept so it can be backed up), else null. */
+  unreadable: string | null;
+}
+
+function parseStored(raw: string | null): StoredRead {
+  if (!raw) return { playlists: [], unreadable: null };
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    // Defensive: a hand-edited or partially-written blob shouldn't crash the
-    // playlist panel on open.
-    return parsed.filter(
-      (p): p is UserPlaylist =>
-        !!p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.trackIds)
-    );
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return { playlists: [], unreadable: raw };
+    const playlists = parsed.filter(isPlaylist);
+    return { playlists, unreadable: playlists.length === parsed.length ? null : raw };
   } catch {
-    return [];
+    return { playlists: [], unreadable: raw };
   }
 }
 
-function writeStored(playlists: UserPlaylist[]) {
+function readStored(): StoredRead {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(playlists));
+    return parseStored(localStorage.getItem(STORAGE_KEY));
   } catch {
-    // Quota or private mode — playlists stay in memory for this session.
+    return { playlists: [], unreadable: null };
   }
+}
+
+function stamp(p: UserPlaylist): number {
+  const t = Date.parse(p.updatedAt);
+  return Number.isFinite(t) ? t : 0;
+}
+
+/**
+ * Merges another copy of the playlists (`incoming`, from storage) into the
+ * local list by id; the newest `updatedAt` wins. A playlist only in `incoming`
+ * is another tab's work and is added, unless storage already had it and it is
+ * gone here (deleted locally). A playlist only local is dropped when
+ * `persisted` says storage once had it (someone deleted it) and kept when it
+ * is new here. Returns `local` itself when nothing changed.
+ */
+function mergePlaylists(local: UserPlaylist[], incoming: UserPlaylist[], persisted: Set<string>): UserPlaylist[] {
+  const inById = new Map(incoming.map((p) => [p.id, p]));
+  const localIds = new Set(local.map((p) => p.id));
+  let changed = false;
+  const kept: UserPlaylist[] = [];
+  for (const p of local) {
+    const other = inById.get(p.id);
+    if (!other) {
+      if (persisted.has(p.id)) { changed = true; continue; }
+      kept.push(p);
+    } else if (stamp(other) > stamp(p)) {
+      changed = true;
+      kept.push(other);
+    } else {
+      kept.push(p);
+    }
+  }
+  const added = incoming.filter((p) => !localIds.has(p.id) && !persisted.has(p.id));
+  if (added.length) changed = true;
+  return changed ? [...added, ...kept] : local;
 }
 
 export function useUserPlaylists() {
-  const [playlists, setPlaylists] = useState<UserPlaylist[]>(() => readStored());
+  const [initial] = useState(readStored);
+  const [playlists, setPlaylistsState] = useState<UserPlaylist[]>(initial.playlists);
+  const [storageError, setStorageError] = useState(false);
+  // Nothing is written until the user changes something (a blob that failed to parse is never overwritten).
+  const dirty = useRef(false);
+  const persisted = useRef(new Set(initial.playlists.map((p) => p.id)));
+  const backedUp = useRef(false);
+
+  const setPlaylists = useCallback((updater: (prev: UserPlaylist[]) => UserPlaylist[]) => {
+    dirty.current = true;
+    setPlaylistsState(updater);
+  }, []);
+
+  // An unreadable stored blob is copied aside before anything can replace it.
+  useEffect(() => {
+    if (initial.unreadable === null || backedUp.current) return;
+    backedUp.current = true;
+    try {
+      localStorage.setItem(`${STORAGE_KEY}_corrupt_${Date.now()}`, initial.unreadable);
+    } catch {
+      setStorageError(true);
+    }
+  }, [initial.unreadable]);
 
   useEffect(() => {
-    writeStored(playlists);
+    if (!dirty.current) return;
+    dirty.current = false;
+    // Fold in whatever another tab wrote since we last looked, then save.
+    const merged = mergePlaylists(playlists, readStored().playlists, persisted.current);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      persisted.current = new Set(merged.map((p) => p.id));
+      setStorageError(false);
+    } catch {
+      setStorageError(true); // quota or private mode: playlists stay in memory only
+    }
+    if (merged !== playlists) setPlaylistsState(merged);
   }, [playlists]);
+
+  // Another tab saved: converge instead of letting the next write erase its work.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== STORAGE_KEY) return;
+      const { playlists: incoming } = readStored();
+      setPlaylistsState((prev) => mergePlaylists(prev, incoming, persisted.current));
+      persisted.current = new Set(incoming.map((p) => p.id));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const createPlaylist = useCallback((name: string, trackIds: string[] = []): UserPlaylist => {
     const now = new Date().toISOString();
@@ -84,7 +214,7 @@ export function useUserPlaylists() {
     };
     setPlaylists((prev) => [playlist, ...prev]);
     return playlist;
-  }, []);
+  }, [setPlaylists]);
 
   const renamePlaylist = useCallback((id: string, name: string) => {
     setPlaylists((prev) =>
@@ -92,11 +222,11 @@ export function useUserPlaylists() {
         p.id === id ? { ...p, name: name.trim() || p.name, updatedAt: new Date().toISOString() } : p
       )
     );
-  }, []);
+  }, [setPlaylists]);
 
   const deletePlaylist = useCallback((id: string) => {
     setPlaylists((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+  }, [setPlaylists]);
 
   /** Appends; adding a track already in the playlist is a no-op, not a duplicate. */
   const addTrackToPlaylist = useCallback((playlistId: string, trackId: string) => {
@@ -107,7 +237,7 @@ export function useUserPlaylists() {
           : p
       )
     );
-  }, []);
+  }, [setPlaylists]);
 
   const removeTrackFromPlaylist = useCallback((playlistId: string, trackId: string) => {
     setPlaylists((prev) =>
@@ -117,7 +247,7 @@ export function useUserPlaylists() {
           : p
       )
     );
-  }, []);
+  }, [setPlaylists]);
 
   /** Adds many at once (e.g. "save these filter results as a playlist"). */
   const addTracksToPlaylist = useCallback((playlistId: string, trackIds: string[]) => {
@@ -132,7 +262,7 @@ export function useUserPlaylists() {
           : p
       )
     );
-  }, []);
+  }, [setPlaylists]);
 
   /**
    * Reorders one track. Indices are positions in `trackIds` — callers that
@@ -147,7 +277,7 @@ export function useUserPlaylists() {
         return trackIds === p.trackIds ? p : { ...p, trackIds, updatedAt: new Date().toISOString() };
       })
     );
-  }, []);
+  }, [setPlaylists]);
 
   /**
    * Moves `trackId` so it sits where `beforeTrackId` is now (or to the end
@@ -169,7 +299,7 @@ export function useUserPlaylists() {
         })
       );
     },
-    []
+    [setPlaylists]
   );
 
   /** Replaces the whole track list — what Undo uses to put a removal back in place. */
@@ -181,7 +311,7 @@ export function useUserPlaylists() {
           : p
       )
     );
-  }, []);
+  }, [setPlaylists]);
 
   /** Puts a deleted playlist back at its old position (Undo for delete). */
   const restorePlaylist = useCallback((playlist: UserPlaylist, index = 0) => {
@@ -190,7 +320,7 @@ export function useUserPlaylists() {
       const at = Math.max(0, Math.min(prev.length, index));
       return [...prev.slice(0, at), playlist, ...prev.slice(at)];
     });
-  }, []);
+  }, [setPlaylists]);
 
   /**
    * Resolves a playlist to real Track objects, in the playlist's own order.
@@ -215,5 +345,6 @@ export function useUserPlaylists() {
     setPlaylistTracks,
     restorePlaylist,
     resolvePlaylist,
+    storageError,
   };
 }

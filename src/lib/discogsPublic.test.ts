@@ -210,4 +210,51 @@ describe('discogsPublic queue', () => {
     await Promise.all([a, b]);
     expect(discogsPublicStatus()).toEqual({ queued: 0, inFlight: 0, pausedUntil: 0 });
   });
+
+  it('never pauses longer than the cap when several entries fail in a row', async () => {
+    install(() => res(502));
+    const ps = [1, 2, 3, 4].map((id) => discogsPublic({ release_id: id }).catch((e: unknown) => e));
+    let maxPause = 0;
+    for (let t = 0; t < 400; t++) {
+      await vi.advanceTimersByTimeAsync(1000);
+      const { pausedUntil } = discogsPublicStatus();
+      maxPause = Math.max(maxPause, pausedUntil - Date.now());
+    }
+    await Promise.all(ps);
+    expect(maxPause).toBeLessThanOrEqual(60_000);
+    expect(maxPause).toBeLessThanOrEqual(20_000);
+    expect(discogsPublicStatus().queued).toBe(0);
+  });
+
+  it('returns to normal pacing after a success that follows failures', async () => {
+    const { calls } = install((b, n) => (n <= 3 ? res(502) : res(200, HIT, { id: b.release_id })));
+    const a = discogsPublic({ release_id: 1 }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(5000 + 10_000 + 5000);
+    await a;
+    const b = discogsPublic({ release_id: 2 });
+    const c = discogsPublic({ release_id: 3 });
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.all([b, c]);
+    expect(calls.map((x) => x.release_id)).toEqual([1, 1, 1, 2, 3]);
+    expect(discogsPublicStatus().pausedUntil - Date.now()).toBeLessThanOrEqual(0);
+  });
+
+  it('aborts a request after 20s and moves on', async () => {
+    const fetchMock = vi.fn((_u: RequestInfo | URL, init?: RequestInit) =>
+      init && String(init.body).includes('"release_id":1')
+        ? new Promise<Response>(() => {}) // never settles
+        : Promise.resolve(res(200, HIT)));
+    __configureDiscogsPublic({ fetch: fetchMock as unknown as typeof fetch });
+    const stuck = discogsPublic({ release_id: 1 }).catch((e: unknown) => e);
+    const other = discogsPublic({ release_id: 2 });
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    // attempt 2 of the stuck entry follows the 5s backoff; keep going until it gives up
+    await vi.advanceTimersByTimeAsync(5000 + 20_000 + 10_000 + 20_000 + 5000);
+    const err = (await stuck) as DiscogsPublicError;
+    expect(err.status).toBe(0);
+    expect(err.message).toContain('timed out');
+    await expect(other).resolves.toEqual({ ok: true });
+  });
 });
