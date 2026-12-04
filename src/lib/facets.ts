@@ -21,6 +21,28 @@ export const FACET_LABELS: Record<FacetKey, string> = {
   country: 'Country',
 };
 
+/** One shared collator: `localeCompare` builds a collator per call, which is slow over thousands of rows. */
+export const textCollator = new Intl.Collator();
+
+/**
+ * Identity of a facet value: case-insensitive, surrounding space ignored. A
+ * Discogs disambiguation suffix is kept: "Fire (2)" and "Fire (3)" are
+ * different labels.
+ */
+export function facetKey(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+const keySetCache = new WeakMap<string[], Set<string>>();
+function selectedKeys(selected: string[]): Set<string> {
+  let set = keySetCache.get(selected);
+  if (!set) {
+    set = new Set(selected.map(facetKey));
+    keySetCache.set(selected, set);
+  }
+  return set;
+}
+
 export const EMPTY_FACETS: FacetSelections = { genre: [], label: [], decade: [], country: [] };
 
 export function facetValue(track: Track, facet: FacetKey): string | undefined {
@@ -61,7 +83,7 @@ export function matchesFacets(track: Track, selections: FacetSelections, except?
     const selected = selections[facet];
     if (selected.length === 0) continue;
     const value = facetValue(track, facet);
-    if (value === undefined || !selected.includes(value)) return false;
+    if (value === undefined || !selectedKeys(selected).has(facetKey(value))) return false;
   }
   return true;
 }
@@ -91,24 +113,52 @@ export function facetOptions(
   selections: FacetSelections,
   facet: FacetKey,
 ): FacetOption[] {
-  const counts = new Map<string, number>();
+  // Grouped by facetKey; the first spelling seen is what is displayed.
+  const groups = new Map<string, { value: string; count: number }>();
   for (const track of tracks) {
     if (!matchesSearch(track, terms) || !matchesFacets(track, selections, facet)) continue;
     const value = facetValue(track, facet);
-    if (value) counts.set(value, (counts.get(value) || 0) + 1);
+    if (!value) continue;
+    const key = facetKey(value);
+    const group = groups.get(key);
+    if (group) group.count++;
+    else groups.set(key, { value, count: 1 });
   }
-  const selected = new Set(selections[facet]);
-  for (const value of selected) {
-    if (!counts.has(value)) counts.set(value, 0);
+  const selectedSet = selectedKeys(selections[facet]);
+  for (const value of selections[facet]) {
+    const key = facetKey(value);
+    if (!groups.has(key)) groups.set(key, { value, count: 0 });
   }
-  return [...counts.entries()]
-    .map(([value, count]) => ({ value, count, selected: selected.has(value) }))
+  return [...groups.entries()]
+    .map(([key, g]) => ({ value: g.value, count: g.count, selected: selectedSet.has(key) }))
     .sort(
       (a, b) =>
         Number(b.selected) - Number(a.selected) ||
         b.count - a.count ||
-        a.value.localeCompare(b.value),
+        textCollator.compare(a.value, b.value),
     );
+}
+
+/**
+ * Facets that offer a real choice (two or more distinct values) in one pass,
+ * stopping early once every facet has been seen to qualify.
+ */
+export function facetsWithChoices(tracks: Track[]): FacetKey[] {
+  const first = new Map<FacetKey, string>();
+  const multi = new Set<FacetKey>();
+  for (const track of tracks) {
+    for (const facet of FACET_KEYS) {
+      if (multi.has(facet)) continue;
+      const value = facetValue(track, facet);
+      if (!value) continue;
+      const key = facetKey(value);
+      const seen = first.get(facet);
+      if (seen === undefined) first.set(facet, key);
+      else if (seen !== key) multi.add(facet);
+    }
+    if (multi.size === FACET_KEYS.length) break;
+  }
+  return FACET_KEYS.filter((f) => multi.has(f));
 }
 
 /** h:mm for hour-plus sets, m:ss below that. */

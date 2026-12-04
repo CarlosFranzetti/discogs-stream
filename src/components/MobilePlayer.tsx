@@ -18,9 +18,11 @@ import { MobileTrackInfo } from './MobileTrackInfo';
 import { MobileTimeline } from './MobileTimeline';
 import { MobileTransportControls } from './MobileTransportControls';
 import { MobilePlaylistSheet } from './MobilePlaylistSheet';
+import { DesktopWorkspace, type WorkspaceMode } from './desktop/DesktopWorkspace';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { MobileTitleScreen } from './MobileTitleScreen';
 import { Track } from '@/types/track';
-import { readDiscogsCache, writeDiscogsCache } from '@/data/discogsCache';
+import { clearDiscogsCache, readDiscogsCache, writeDiscogsCache } from '@/data/discogsCache';
 import { Loader2, Disc3, Menu } from 'lucide-react';
 import { SourceType } from './SourceFilters';
 import { QuotaBanner } from './QuotaBanner';
@@ -34,9 +36,73 @@ import { useBackgroundVerifier } from '@/hooks/useBackgroundVerifier';
 import { useCoverArtScraper } from '@/hooks/useCoverArtScraper';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useAudioController } from '@/hooks/useAudioController';
-import { resolveOwnerKey, useTrackCache, type TrackCacheRow } from '@/hooks/useTrackCache';
+import {
+  resolveOwnerKey, trackCacheSignature, useTrackCache, type TrackCacheRow,
+} from '@/hooks/useTrackCache';
 import { useCsvTrackExpander } from '@/hooks/useCsvTrackExpander';
 import { useDiscogsSync } from '@/hooks/useDiscogsSync';
+
+/** A cloud cache row as the track the app works with. */
+function rowToTrack(row: TrackCacheRow): Track {
+  return {
+    id: row.track_id,
+    title: row.title,
+    artist: row.artist,
+    album: row.album || row.title,
+    year: row.year || 0,
+    genre: row.genre || 'Unknown',
+    label: row.label || 'Unknown',
+    duration: row.duration && row.duration > 0 ? row.duration : 240,
+    coverUrl: row.cover1 || '/placeholder.svg',
+    coverUrls: [row.cover1, row.cover2, row.cover3, row.cover4].filter(Boolean) as string[],
+    youtubeId: row.youtube1 || '',
+    youtubeCandidates: [row.youtube1, row.youtube2].filter(Boolean) as string[],
+    discogsReleaseId: row.release_id || undefined,
+    discogsTrackPosition: row.track_position || undefined,
+    country: row.country || undefined,
+    workingStatus: row.working_status,
+    source: row.source,
+  };
+}
+
+const releaseKey = (source: string, releaseId: number | string) => `${source}-${releaseId}`;
+
+/** Rows worth showing: a release's placeholder row is dropped once its per-track rows exist. */
+function usableRows(rows: TrackCacheRow[]): TrackCacheRow[] {
+  const expanded = new Set<string>();
+  for (const r of rows) {
+    if (r.track_position && r.release_id) expanded.add(releaseKey(r.source, r.release_id));
+  }
+  return rows.filter((r) => {
+    if (r.track_position) return true;
+    if (!r.release_id) return true;
+    return !expanded.has(releaseKey(r.source, r.release_id));
+  });
+}
+
+const sameValue = (a: unknown, b: unknown) =>
+  a === b ||
+  (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]));
+
+/**
+ * Applies a patch to one track. Returns the SAME array when the track is not
+ * in it or the patch changes nothing, so a no-op patch causes no re-render,
+ * no playlist rebuild and no cloud save.
+ */
+function patchTrackInList(list: Track[], trackId: string, patch: Partial<Track>): Track[] {
+  const index = list.findIndex((t) => t.id === trackId);
+  if (index === -1) return list;
+  const track = list[index];
+  const changes = (Object.keys(patch) as (keyof Track)[]).some((key) => !sameValue(track[key], patch[key]));
+  if (!changes) return list;
+  const next = list.slice();
+  next[index] = { ...track, ...patch };
+  return next;
+}
+
+/** Consecutive automatic skips allowed before playback stops and says why. */
+const MAX_UNREACHABLE_SKIPS = 3;
+const MAX_DEAD_TRACK_SKIPS = 12;
 
 export function MobilePlayer() {
   const navigate = useNavigate();
@@ -80,6 +146,7 @@ export function MobilePlayer() {
   
   const {
     searchForVideo,
+    searchForVideoDetailed,
     isSearching,
     prefetchVideos,
     isQuotaExceeded,
@@ -106,7 +173,7 @@ export function MobilePlayer() {
   const updateDiscogsTrack = useCallback((updatedTrack: Track) => {
     setDiscogsTracks(prev => {
       const idx = prev.findIndex(t => t.id === updatedTrack.id);
-      if (idx === -1) return prev;
+      if (idx === -1 || prev[idx] === updatedTrack) return prev;
       const newTracks = [...prev];
       newTracks[idx] = updatedTrack;
       return newTracks;
@@ -119,29 +186,54 @@ export function MobilePlayer() {
     const normalizedPatch = Object.fromEntries(
       Object.entries(patch).filter(([, value]) => value !== undefined)
     ) as Partial<Track>;
-    setDiscogsTracks((prev) =>
-      prev.map((track) => (track.id === trackId ? { ...track, ...normalizedPatch } : track))
-    );
-    setVerifiedTracks((prev) =>
-      prev.map((track) => (track.id === trackId ? { ...track, ...normalizedPatch } : track))
-    );
+    setDiscogsTracks((prev) => patchTrackInList(prev, trackId, normalizedPatch));
+    setVerifiedTracks((prev) => patchTrackInList(prev, trackId, normalizedPatch));
   }, []);
 
-  // Merge CSV tracks with Discogs tracks
+  // Releases whose individual tracks are in the library (keyed
+  // `${source}-${releaseId}`), from this session's expansions or from the
+  // cloud. Their release-level placeholder must never come back.
+  const expandedOkRef = useRef<Set<string>>(new Set());
+  // Releases the auto-expander has already taken on (same key). A release
+  // can be in here without being expanded yet: in flight, or failed.
+  const expandedReleaseIdsRef = useRef<Set<string>>(new Set());
+
+  // Cover art arrives for a snapshot of a track taken when the lookup was
+  // queued. Only the cover fields are taken from it, so a link found for the
+  // track in the meantime is never overwritten by the older copy.
+  const applyCoverUpdate = useCallback((updated: Track) => {
+    applyTrackPatch(updated.id, { coverUrl: updated.coverUrl, coverUrls: updated.coverUrls });
+    updateCSVTrack(updated);
+  }, [applyTrackPatch, updateCSVTrack]);
+
+  // Merge CSV tracks with Discogs tracks. The CSV state (and localStorage)
+  // keeps one release-level placeholder per release; a placeholder whose
+  // release is already expanded is left out, or it would reappear beside its
+  // own tracks as an album-titled "track".
   useEffect(() => {
     if (csvAllTracks.length > 0) {
       setDiscogsTracks(prev => {
-        const csvIds = new Set(csvAllTracks.map(t => t.id));
+        // A track already in the library is kept as it is: the in-memory
+        // copy carries links and covers found since, which the stored CSV
+        // row does not have. Only tracks the library lacks are added.
+        const have = new Set(prev.map((t) => t.id));
+        const incoming = csvAllTracks.filter(
+          (t) =>
+            !have.has(t.id) &&
+            (t.discogsTrackPosition !== undefined ||
+              !t.discogsReleaseId ||
+              !expandedOkRef.current.has(releaseKey(t.source, t.discogsReleaseId))),
+        );
         // A real import replaces the demo crate rather than mixing with it.
-        const filtered = prev.filter(t => !csvIds.has(t.id) && !isDemoTrack(t));
-        return [...filtered, ...csvAllTracks];
+        const kept = prev.some(isDemoTrack) ? prev.filter((t) => !isDemoTrack(t)) : prev;
+        if (incoming.length === 0 && kept === prev) return prev;
+        return [...kept, ...incoming];
       });
     }
   }, [csvAllTracks]);
   
   // Verification is now handled by the hook
   const [verifiedTracks, setVerifiedTracks] = useState<Track[]>([]);
-  const verifiedTracksRef = useRef<Track[]>([]);
   
   // Sync verified tracks with discogsTracks for now (until we need separate lists)
   useEffect(() => {
@@ -157,12 +249,27 @@ export function MobilePlayer() {
   const [activeSources, setActiveSources] = useState<SourceType[]>(['collection', 'wantlist']);
   const [hasUserInteracted, setHasUserInteracted] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Desktop workspace (≥1024px): docked playlist views beside the player, or
+  // the two-deck mixer. The phone keeps the slide-in sheet.
+  const isDesktop = useIsDesktop();
+  const [workspaceOpen, setWorkspaceOpen] = useState(true);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('crate');
+  const workspaceVisible = isDesktop && workspaceOpen;
+  const decksActive = workspaceVisible && workspaceMode === 'decks';
+  // True while a deck has a track loaded. The workspace then stays mounted
+  // (hidden if need be) whatever happens to the window or the panel toggle:
+  // unmounting it would destroy the decks' players and cut the mix.
+  const [decksEngaged, setDecksEngaged] = useState(false);
+  const showDecks = useCallback(() => {
+    setWorkspaceMode('decks');
+    setWorkspaceOpen(true);
+  }, []);
+  const togglePanel = useCallback(() => {
+    if (isDesktop) setWorkspaceOpen((prev) => !prev);
+    else setSidebarOpen((prev) => !prev);
+  }, [isDesktop]);
   const [isOptionsOpen, setIsOptionsOpen] = useState(false);
   const [showReloadConfirm, setShowReloadConfirm] = useState(false);
-
-  useEffect(() => {
-    verifiedTracksRef.current = verifiedTracks;
-  }, [verifiedTracks]);
 
   // User playlists. Playing one works by narrowing the SAME pipeline rather
   // than pushing a list into usePlayer directly: usePlayer re-merges
@@ -180,6 +287,7 @@ export function MobilePlayer() {
     moveTrackById,
     setPlaylistTracks,
     resolvePlaylist,
+    storageError: playlistsStorageError,
   } = useUserPlaylists();
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
 
@@ -260,6 +368,22 @@ export function MobilePlayer() {
     requestContextStart,
   } = usePlayer(filteredTracks, persistedDislikedTracks, { orderedContextKey });
 
+  const currentTrackRef = useRef(currentTrack);
+  currentTrackRef.current = currentTrack;
+
+  // Automatic skips are counted so a run of them cannot go on for ever. A
+  // search that could not be reached says nothing about the track, so those
+  // get a short allowance; tracks that really have no video get a longer one.
+  // Any track that actually plays resets both.
+  const unreachableSkipsRef = useRef(0);
+  const deadTrackSkipsRef = useRef(0);
+  // The track playback stopped on when the allowance ran out; pressing play
+  // on it tries again.
+  const stalledTrackIdRef = useRef<string | null>(null);
+  const [resolveNonce, setResolveNonce] = useState(0);
+  // Tracks whose video was reloaded once after a playback error (code 5).
+  const reloadedAfterErrorRef = useRef<Set<string>>(new Set());
+
   // Play a user playlist: in its own order from the top, shuffled, or from a
   // tapped row. If it is already the playing context this is a restart;
   // otherwise the start is queued and applied as the context switches.
@@ -301,19 +425,51 @@ export function MobilePlayer() {
     }
   }, [discogsTracks.length, setCurrentIndex, setCurrentTime, setIsPlaying, setPlaylist]);
 
+  // While the decks own the audio the single player's transport keys are off
+  // (Space would otherwise start a third stream under the mix).
+  const noop = useCallback(() => {}, []);
+  const volumeRef = useRef(audioController.volume);
+  volumeRef.current = audioController.volume;
+  const setVolume = audioController.setVolume;
+  const toggleOptions = useCallback(() => setIsOptionsOpen((prev) => !prev), []);
+  const volumeUp = useCallback(() => setVolume(volumeRef.current + 5), [setVolume]);
+  const volumeDown = useCallback(() => setVolume(volumeRef.current - 5), [setVolume]);
+  // Play/pause from any control. Pressing play on the track automatic
+  // skipping stopped at looks for its video again.
+  const retryIfStalled = useCallback(() => {
+    const track = currentTrackRef.current;
+    if (track && stalledTrackIdRef.current === track.id) {
+      stalledTrackIdRef.current = null;
+      if (!track.youtubeId) setResolveNonce((n) => n + 1);
+    }
+  }, []);
+  const handleTogglePlay = useCallback(() => {
+    if (!isPlaying) retryIfStalled();
+    togglePlay();
+  }, [isPlaying, togglePlay, retryIfStalled]);
+  // Play from the lock screen or a media key.
+  const handleMediaPlay = useCallback(() => {
+    retryIfStalled();
+    play();
+  }, [retryIfStalled, play]);
   useKeyboardShortcuts({
-    onTogglePlay: togglePlay,
-    onSkipPrev: skipPrev,
-    onSkipNext: skipNext,
-    onTogglePlaylist: () => setSidebarOpen(prev => !prev),
-    onToggleShuffle: toggleShuffle,
-    onToggleOptions: () => setIsOptionsOpen(prev => !prev),
-    onVolumeUp: () => audioController.setVolume(audioController.volume + 5),
-    onVolumeDown: () => audioController.setVolume(audioController.volume - 5),
+    onTogglePlay: decksActive ? noop : handleTogglePlay,
+    onSkipPrev: decksActive ? noop : skipPrev,
+    onSkipNext: decksActive ? noop : skipNext,
+    onTogglePlaylist: togglePanel,
+    onToggleShuffle: decksActive ? noop : toggleShuffle,
+    onToggleOptions: toggleOptions,
+    onVolumeUp: volumeUp,
+    onVolumeDown: volumeDown,
     onToggleMute: audioController.toggleMute,
-    onSkipNextRelease: skipNextRelease,
-    onSkipPrevRelease: skipPrevRelease,
+    onSkipNextRelease: decksActive ? noop : skipNextRelease,
+    onSkipPrevRelease: decksActive ? noop : skipPrevRelease,
   });
+
+  // Entering Decks hands the audio to the two decks: stop the single player.
+  useEffect(() => {
+    if (decksActive) pause();
+  }, [decksActive, pause]);
 
   // Background Verifier Hook — no quota guard; yt-dlp/Invidious run regardless of API quota
   const { isVerifying, progress: verifyProgress, triggerImmediate } = useBackgroundVerifier({
@@ -321,16 +477,17 @@ export function MobilePlayer() {
     currentTrack: playlist[currentIndex] || null,
     isPlaying,
     searchForVideo,
+    searchForVideoDetailed,
     resolveMediaForTrack,
     updateTrack: updateDiscogsTrack,
+    patchTrack: applyTrackPatch,
   });
 
   // Cover art scraper hook
   const { scrapeCoverArt, batchLoadCoverArtFromDb } = useCoverArtScraper();
-  const { upsertTracks, loadTracks, applyCachedMetadata, deleteTracks } = useTrackCache();
+  const { upsertTracks, loadTracks, loadTracksResult, applyCachedMetadata, deleteTracks } = useTrackCache();
   const ownerKey = useMemo(() => resolveOwnerKey(credentials?.username), [credentials?.username]);
   const cachedRowsRef = useRef<TrackCacheRow[]>([]);
-  const syncTimerRef = useRef<number | null>(null);
 
   // Phase 3 — Build release-level Track[] from Discogs raw API entries.
   // The sync writes release-level placeholders to the cache; the background
@@ -373,6 +530,81 @@ export function MobilePlayer() {
     []
   );
 
+  // What the cloud is known to hold, per track id, as a comparable string
+  // (see trackCacheSignature). Rows that load from the cloud are recorded
+  // here so they are not written straight back.
+  const savedSignaturesRef = useRef<Map<string, string>>(new Map());
+  const noteCloudRows = useCallback((rows: TrackCacheRow[]) => {
+    // The signature of the track a row turns into (rowToTrack fills gaps such
+    // as a missing cover), so a freshly loaded track compares as saved.
+    for (const row of rows) savedSignaturesRef.current.set(row.track_id, trackCacheSignature(rowToTrack(row)));
+  }, []);
+
+  /**
+   * Brings cloud rows into a library that already holds real tracks:
+   * - fills what in-memory tracks lack (links, covers);
+   * - a release-level placeholder whose individual tracks are in the cloud is
+   *   replaced by those tracks, with no Discogs lookup;
+   * - with `addMissing` (after a sync), rows the library does not have yet are
+   *   added, so new releases show up without a reload.
+   */
+  const mergeCloudRows = useCallback(
+    (prev: Track[], rows: TrackCacheRow[], addMissing: boolean): Track[] => {
+      const usable = usableRows(rows);
+      if (prev.every(isDemoTrack)) return usable.map(rowToTrack);
+
+      const perTrackRows = new Map<string, TrackCacheRow[]>();
+      for (const row of rows) {
+        if (!row.track_position || !row.release_id) continue;
+        const key = releaseKey(row.source, row.release_id);
+        const list = perTrackRows.get(key);
+        if (list) list.push(row);
+        else perTrackRows.set(key, [row]);
+      }
+
+      const merged = applyCachedMetadata(prev, rows);
+      const expandedInMemory = new Set<string>();
+      for (const t of merged) {
+        if (t.discogsTrackPosition !== undefined && t.discogsReleaseId) {
+          expandedInMemory.add(releaseKey(t.source, t.discogsReleaseId));
+        }
+      }
+
+      const replaced = new Set<string>();
+      const kept = merged.filter((t) => {
+        if (t.discogsTrackPosition !== undefined || !t.discogsReleaseId) return true;
+        const key = releaseKey(t.source, t.discogsReleaseId);
+        if (!perTrackRows.has(key)) return true;
+        replaced.add(key);
+        return false;
+      });
+
+      const ids = new Set(kept.map((t) => t.id));
+      const additions: Track[] = [];
+      for (const key of replaced) {
+        expandedOkRef.current.add(key);
+        expandedReleaseIdsRef.current.add(key);
+        for (const row of perTrackRows.get(key)!) {
+          if (ids.has(row.track_id)) continue;
+          ids.add(row.track_id);
+          additions.push(rowToTrack(row));
+        }
+      }
+      if (addMissing) {
+        for (const row of usable) {
+          if (ids.has(row.track_id)) continue;
+          // A placeholder row for a release already expanded here stays out.
+          if (!row.track_position && row.release_id && expandedInMemory.has(releaseKey(row.source, row.release_id))) continue;
+          ids.add(row.track_id);
+          additions.push(rowToTrack(row));
+        }
+      }
+      if (additions.length === 0 && kept.length === merged.length) return merged;
+      return [...kept, ...additions];
+    },
+    [applyCachedMetadata],
+  );
+
   const onSyncComplete = useCallback(async () => {
     if (!ownerKey) return;
     // Reload from cache so newly-synced tracks (and soft-deleted status flips) are
@@ -380,43 +612,9 @@ export function MobilePlayer() {
     const allRows = await loadTracks(ownerKey);
     cachedRowsRef.current = allRows;
     if (allRows.length === 0) return;
-    // Drop release-level placeholders for any release whose per-track rows already exist.
-    const expandedReleases = new Set<string>();
-    for (const r of allRows) {
-      if (r.track_position && r.release_id) {
-        expandedReleases.add(`${r.source}-${r.release_id}`);
-      }
-    }
-    const rows = allRows.filter((r) => {
-      if (r.track_position) return true;
-      if (!r.release_id) return true;
-      return !expandedReleases.has(`${r.source}-${r.release_id}`);
-    });
-    setDiscogsTracks((prev) => {
-      if (prev.every(isDemoTrack)) {
-        return rows.map((row) => ({
-          id: row.track_id,
-          title: row.title,
-          artist: row.artist,
-          album: row.album || row.title,
-          year: row.year || 0,
-          genre: row.genre || 'Unknown',
-          label: row.label || 'Unknown',
-          duration: row.duration && row.duration > 0 ? row.duration : 240,
-          coverUrl: row.cover1 || '/placeholder.svg',
-          coverUrls: [row.cover1, row.cover2, row.cover3, row.cover4].filter(Boolean) as string[],
-          youtubeId: row.youtube1 || '',
-          youtubeCandidates: [row.youtube1, row.youtube2].filter(Boolean) as string[],
-          discogsReleaseId: row.release_id || undefined,
-          discogsTrackPosition: row.track_position || undefined,
-          country: row.country || undefined,
-          workingStatus: row.working_status,
-          source: row.source,
-        }));
-      }
-      return applyCachedMetadata(prev, rows);
-    });
-  }, [ownerKey, loadTracks, applyCachedMetadata]);
+    noteCloudRows(allRows);
+    setDiscogsTracks((prev) => mergeCloudRows(prev, allRows, true));
+  }, [ownerKey, loadTracks, noteCloudRows, mergeCloudRows]);
 
   const [cacheStatus, setCacheStatus] = useState<'loading' | 'empty' | 'has-data'>('loading');
 
@@ -429,88 +627,210 @@ export function MobilePlayer() {
     cacheStatus,
   });
 
-  // Load cached metadata from database for faster future loads.
+  // Load cached metadata from database for faster future loads. A cloud that
+  // cannot be read is NOT treated as empty (that would upload the local
+  // library over it and look every release up again): the load is retried,
+  // and after three failures the app carries on from this device, still
+  // without saving, while the retries continue.
+  const [cloudLoadAttempt, setCloudLoadAttempt] = useState(0);
+  const [cloudGaveUp, setCloudGaveUp] = useState(false);
+  const cloudLoadOwnerRef = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setCacheStatus('loading');
-    loadTracks(ownerKey).then((rows) => {
+    let retryTimer = 0;
+    if (cloudLoadOwnerRef.current !== ownerKey) {
+      cloudLoadOwnerRef.current = ownerKey;
+      setCacheStatus('loading');
+      setCloudGaveUp(false);
+      if (cloudLoadAttempt !== 0) { setCloudLoadAttempt(0); return; }
+    }
+    loadTracksResult(ownerKey).then(({ rows, ok }) => {
       if (cancelled) return;
+      if (!ok) {
+        const failures = cloudLoadAttempt + 1;
+        if (failures === 3) {
+          setCloudGaveUp(true);
+          toast.warning('Can\u2019t reach the cloud library. Working from this device; changes are not being saved for now.', {
+            id: 'cloud-load-failed',
+            duration: 8000,
+          });
+        }
+        const delay = [5000, 15000, 45000][cloudLoadAttempt] ?? 120000;
+        retryTimer = window.setTimeout(() => setCloudLoadAttempt(failures), delay);
+        return;
+      }
+      if (cloudLoadAttempt >= 3) toast.dismiss('cloud-load-failed');
       cachedRowsRef.current = rows;
+      noteCloudRows(rows);
+      setCloudGaveUp(false);
       setCacheStatus(rows.length > 0 ? 'has-data' : 'empty');
       if (rows.length > 0) {
-        setDiscogsTracks((prev) => {
-          if (prev.every(isDemoTrack)) {
-            // Drop release-level placeholders for any release that already has
-            // expanded per-track rows in the cache. Prevents the "one per release"
-            // symptom on return visits.
-            const expandedReleases = new Set<string>();
-            for (const r of rows) {
-              if (r.track_position && r.release_id) {
-                expandedReleases.add(`${r.source}-${r.release_id}`);
-              }
-            }
-            const usable = rows.filter((r) => {
-              if (r.track_position) return true; // per-track row, always keep
-              if (!r.release_id) return true;
-              return !expandedReleases.has(`${r.source}-${r.release_id}`);
-            });
-            const fromDb: Track[] = usable.map((row) => ({
-              id: row.track_id,
-              title: row.title,
-              artist: row.artist,
-              album: row.album || row.title,
-              year: row.year || 0,
-              genre: row.genre || 'Unknown',
-              label: row.label || 'Unknown',
-              duration: row.duration && row.duration > 0 ? row.duration : 240,
-              coverUrl: row.cover1 || '/placeholder.svg',
-              coverUrls: [row.cover1, row.cover2, row.cover3, row.cover4].filter(Boolean) as string[],
-              youtubeId: row.youtube1 || '',
-              youtubeCandidates: [row.youtube1, row.youtube2].filter(Boolean) as string[],
-              discogsReleaseId: row.release_id || undefined,
-              discogsTrackPosition: row.track_position || undefined,
-              country: row.country || undefined,
-              workingStatus: row.working_status,
-              source: row.source,
-            }));
-            return fromDb;
-          }
-          return applyCachedMetadata(prev, rows);
-        });
+        setDiscogsTracks((prev) => mergeCloudRows(prev, rows, false));
       }
     });
     return () => {
       cancelled = true;
+      window.clearTimeout(retryTimer);
     };
-  }, [ownerKey, loadTracks, applyCachedMetadata]);
+  }, [ownerKey, cloudLoadAttempt, loadTracksResult, noteCloudRows, mergeCloudRows]);
 
   useEffect(() => {
     if (discogsTracks.length === 0 || cachedRowsRef.current.length === 0) return;
     setDiscogsTracks((prev) => applyCachedMetadata(prev, cachedRowsRef.current));
   }, [discogsTracks.length, applyCachedMetadata]);
 
-  // Persist track updates to database in batches.
-  useEffect(() => {
-    // Demo-crate tracks are session-only: never written to the cloud cache,
-    // or they would come back on the next visit posing as a real collection.
-    const persistable = discogsTracks.filter((t) => !isDemoTrack(t));
-    if (!ownerKey || persistable.length === 0) return;
-    if (syncTimerRef.current) {
-      window.clearTimeout(syncTimerRef.current);
+  // Save changed tracks to the cloud. Only rows whose saved fields differ
+  // from what the cloud is known to hold are sent, never the whole library:
+  // a full write-back costs megabytes per change and can put an older copy
+  // of a row over a newer one saved from another tab or device.
+  const examinedRef = useRef<Map<string, Track>>(new Map());
+  const dirtyRef = useRef<Map<string, Track>>(new Map());
+  const saveTimerRef = useRef<number | null>(null);
+  const savingRef = useRef(false);
+  const saveFailuresRef = useRef(0);
+  const saveOwnerRef = useRef<string | null>(null);
+  // Bumped by "Clear data", so a save that was in flight can tell.
+  const clearEpochRef = useRef(0);
+  const cloudSaveToastId = 'cloud-save-failed';
+
+  const flushCloudSave = useCallback(async () => {
+    saveTimerRef.current = null;
+    const owner = saveOwnerRef.current;
+    if (!owner || savingRef.current) return;
+    if (dirtyRef.current.size === 0) {
+      // Nothing left to send (the changes were undone): a past failure no
+      // longer holds anything back.
+      saveFailuresRef.current = 0;
+      return;
     }
-    syncTimerRef.current = window.setTimeout(() => {
-      upsertTracks(ownerKey, persistable);
-    }, 500);
-    return () => {
-      if (syncTimerRef.current) {
-        window.clearTimeout(syncTimerRef.current);
+    savingRef.current = true;
+    const epoch = clearEpochRef.current;
+    const batch = [...dirtyRef.current.values()];
+    let failed = false;
+    try {
+      await upsertTracks(owner, batch);
+    } catch {
+      failed = true;
+    }
+    savingRef.current = false;
+    const scheduleNext = () => {
+      if (dirtyRef.current.size > 0 && !saveTimerRef.current) {
+        saveTimerRef.current = window.setTimeout(() => { void flushCloudSave(); }, 500);
       }
     };
-  }, [ownerKey, discogsTracks, upsertTracks]);
+    // "Clear data" ran while the save was in flight: its rows may have landed
+    // after the delete, so the delete is repeated.
+    if (clearEpochRef.current !== epoch) {
+      deleteTracks(owner).catch(() => {});
+      scheduleNext();
+      return;
+    }
+    // The owner changed while the save was in flight: what was sent belongs
+    // to the old owner, and the new owner's bookkeeping must not be touched.
+    if (saveOwnerRef.current !== owner) { scheduleNext(); return; }
+    if (failed) {
+      // upsertTracks has already retried each chunk once and logged the
+      // cause. The rows stay marked as unsaved; say so once and try again
+      // later, backing off so a signed-out session or an outage is not
+      // hammered on every library change.
+      saveFailuresRef.current += 1;
+      if (saveFailuresRef.current === 1) {
+        toast.warning('Some changes are not saved to the cloud yet. Retrying in the background.', {
+          id: cloudSaveToastId,
+        });
+      }
+      const delay = Math.min(30000 * 2 ** (saveFailuresRef.current - 1), 300000);
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(() => { void flushCloudSave(); }, delay);
+      return;
+    }
+    if (saveFailuresRef.current > 0) toast.dismiss(cloudSaveToastId);
+    saveFailuresRef.current = 0;
+    for (const track of batch) {
+      const sent = trackCacheSignature(track);
+      savedSignaturesRef.current.set(track.id, sent);
+      if (dirtyRef.current.get(track.id) === track) dirtyRef.current.delete(track.id);
+      // The track changed while this was being sent (even back to what the
+      // cloud held before): the newest copy is what must end up there.
+      const latest = examinedRef.current.get(track.id);
+      if (latest && latest !== track && trackCacheSignature(latest) !== sent) {
+        dirtyRef.current.set(track.id, latest);
+      }
+    }
+    scheduleNext();
+  }, [upsertTracks, deleteTracks]);
+
+  useEffect(() => {
+    if (!ownerKey) return;
+    if (saveOwnerRef.current !== ownerKey) {
+      // A different owner (sign-in, sign-out). Tracks on screen were loaded
+      // for the previous owner and are not copied under the new key; only
+      // what changes from here on is saved for the new owner.
+      const firstOwner = saveOwnerRef.current === null;
+      saveOwnerRef.current = ownerKey;
+      dirtyRef.current.clear();
+      saveFailuresRef.current = 0;
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      if (!firstOwner) {
+        examinedRef.current.clear();
+        savedSignaturesRef.current.clear();
+        for (const track of discogsTracks) {
+          examinedRef.current.set(track.id, track);
+          savedSignaturesRef.current.set(track.id, trackCacheSignature(track));
+        }
+        return;
+      }
+    }
+    // Wait until the cloud copy for this owner has loaded: until then there
+    // is nothing to compare against and everything would look unsaved.
+    if (cacheStatus === 'loading') return;
+    // Forget tracks that left the library long ago, so the bookkeeping stays
+    // in proportion to the library.
+    if (examinedRef.current.size > discogsTracks.length * 2 + 1000) {
+      const live = new Set(discogsTracks.map((t) => t.id));
+      for (const id of examinedRef.current.keys()) {
+        if (!live.has(id)) examinedRef.current.delete(id);
+      }
+    }
+    for (const track of discogsTracks) {
+      // Demo-crate tracks are session-only: never written to the cloud cache,
+      // or they would come back on the next visit posing as a real collection.
+      if (isDemoTrack(track)) continue;
+      if (examinedRef.current.get(track.id) === track) continue;
+      examinedRef.current.set(track.id, track);
+      if (savedSignaturesRef.current.get(track.id) === trackCacheSignature(track)) {
+        dirtyRef.current.delete(track.id);
+      } else {
+        dirtyRef.current.set(track.id, track);
+      }
+    }
+    if (dirtyRef.current.size === 0 || savingRef.current) return;
+    // After a failure the retry timer paces the saves; it is only (re)started
+    // here if it is not running.
+    if (saveFailuresRef.current > 0 && saveTimerRef.current) return;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => { void flushCloudSave(); }, 500);
+  }, [ownerKey, discogsTracks, cacheStatus, flushCloudSave]);
+
+  useEffect(() => () => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+  }, []);
 
   // Cover art scraping notifications are handled per-track as they update
 
-  const { expandAll: expandCsvTracks } = useCsvTrackExpander();
+  const { expandAllDetailed: expandCsvTracks } = useCsvTrackExpander();
+  // Failed expansions get up to three tries per session, 45s apart. Before
+  // this, a release whose Discogs lookup failed once (rate limit, blip) stayed
+  // an album-titled placeholder "track" until the next visit.
+  const expandAttemptsRef = useRef<Map<string, number>>(new Map());
+  const expandRetryTimerRef = useRef<number | null>(null);
+  const [expandRetryTick, setExpandRetryTick] = useState(0);
+  // Number of expansion runs in progress (placeholders are being swapped for tracks).
+  const [expansionsRunning, setExpansionsRunning] = useState(0);
+  useEffect(() => () => {
+    if (expandRetryTimerRef.current) window.clearTimeout(expandRetryTimerRef.current);
+  }, []);
 
   /**
    * Expand release-level CSV tracks into individual per-track entries
@@ -524,13 +844,15 @@ export function MobilePlayer() {
       const releaseIds = new Set(releaseTracks.map((t) => t.discogsReleaseId).filter(Boolean));
       activityToast(`Expanding ${releaseIds.size} releases into individual tracks…`);
 
-      await expandCsvTracks(releaseTracks, (expandedSoFar, done, total) => {
+      setExpansionsRunning((n) => n + 1);
+      const { failedReleaseIds } = await expandCsvTracks(releaseTracks, (expandedSoFar, done, total) => {
         // Replace placeholder entries with expanded track entries
         setDiscogsTracks((prev) => {
           // Remove placeholders for releases we've just expanded
           const expandedReleaseIds = new Set(
             expandedSoFar.map((t) => t.discogsReleaseId).filter(Boolean)
           );
+          for (const id of expandedReleaseIds) expandedOkRef.current.add(releaseKey(source, id as number));
           const filtered = prev.filter(
             (t) =>
               // Keep tracks from other sources / already-expanded tracks
@@ -544,23 +866,50 @@ export function MobilePlayer() {
           // Add the expanded tracks, deduplicating by id
           const existingIds = new Set(filtered.map((t) => t.id));
           const newTracks = expandedSoFar.filter((t) => !existingIds.has(t.id));
-          return [...filtered, ...newTracks];
+          if (newTracks.length === 0 && filtered.length === prev.length) return prev;
+          // Tracks arrive from Discogs without links; the ones the cloud
+          // already holds for them are filled in here.
+          return applyCachedMetadata([...filtered, ...newTracks], cachedRowsRef.current);
         });
 
         if (done === total) {
           activityToast(`Expanded to individual tracks (${done} releases)`);
         }
       });
+
+      setExpansionsRunning((n) => Math.max(0, n - 1));
+
+      if (failedReleaseIds.length > 0) {
+        let retryable = 0;
+        for (const releaseId of failedReleaseIds) {
+          const key = `${source}-${releaseId}`;
+          const attempts = (expandAttemptsRef.current.get(key) ?? 0) + 1;
+          expandAttemptsRef.current.set(key, attempts);
+          if (attempts < 3) {
+            expandedReleaseIdsRef.current.delete(key);
+            retryable++;
+          }
+        }
+        if (retryable > 0) {
+          activityToast(`${failedReleaseIds.length} releases not expanded yet — retrying shortly`);
+          if (expandRetryTimerRef.current) window.clearTimeout(expandRetryTimerRef.current);
+          expandRetryTimerRef.current = window.setTimeout(() => setExpandRetryTick((t) => t + 1), 45000);
+        }
+      }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [expandCsvTracks]
   );
 
   // Auto-expand release-level placeholders into per-track entries. Fires whenever
   // sync (or CSV) adds rows missing `discogsTrackPosition`. Deduped by release id
   // so cached/expanded releases never re-fetch from Discogs (REQ-C7 / D-08).
-  const expandedReleaseIdsRef = useRef<Set<string>>(new Set());
+  // `expandRetryTick` re-runs it for releases whose lookup failed.
   useEffect(() => {
     if (discogsTracks.length === 0) return;
+    // Wait for the cloud copy: releases whose tracks are already saved there
+    // are restored from it and need no Discogs lookup at all.
+    if (cacheStatus === 'loading' && !cloudGaveUp) return;
     const pending = {
       collection: [] as Track[],
       wantlist: [] as Track[],
@@ -576,11 +925,11 @@ export function MobilePlayer() {
     }
     if (pending.collection.length > 0) runTrackExpansion(pending.collection, 'collection');
     if (pending.wantlist.length > 0) runTrackExpansion(pending.wantlist, 'wantlist');
-  }, [discogsTracks, runTrackExpansion]);
+  }, [discogsTracks, runTrackExpansion, expandRetryTick, cacheStatus, cloudGaveUp]);
 
   const handleVolumeChange = useCallback((value: number[]) => {
-    audioController.setVolume(value[0]);
-  }, [audioController]);
+    setVolume(value[0]);
+  }, [setVolume]);
 
   // Enforce autoplay when skipping tracks. Retries for ~3s because the iframe
   // may still be remounting when the video changes (e.g. right after the
@@ -645,13 +994,25 @@ export function MobilePlayer() {
       return;
     }
     let cancelled = false;
+    const probedId = currentVideoId;
     // 9s, not 5s: invidious-audio's own budget is ~8s (Invidious race, then
     // Piped race). A shorter client race cut Piped off before it could answer.
     // The wait costs nothing audible — the iframe is already playing.
-    const timeout = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 9000));
-    Promise.race([getDirectAudioUrl(currentVideoId), timeout]).then((result) => {
+    let timeoutId = 0;
+    const timeout = new Promise<null>((resolve) => {
+      timeoutId = window.setTimeout(() => resolve(null), 9000);
+    });
+    Promise.race([getDirectAudioUrl(probedId), timeout]).then((result) => {
+      window.clearTimeout(timeoutId);
+      if (!result?.audioUrl) {
+        // Counted even if the listener has skipped on, so a backend that
+        // never answers is switched off after three tries either way.
+        directFailedIds.current.add(probedId);
+        directConsecutiveFails.current += 1;
+        return;
+      }
       if (cancelled) return;
-      if (result?.audioUrl) {
+      {
         directConsecutiveFails.current = 0;
         // Hand off mid-play: pick up where the iframe currently is.
         const yt = playerRef.current;
@@ -659,9 +1020,6 @@ export function MobilePlayer() {
           yt && typeof yt.getCurrentTime === 'function' ? yt.getCurrentTime() : 0;
         setDirectHandoffTime(elapsed > 1 ? elapsed : 0);
         setDirectAudioUrl(result.audioUrl);
-      } else {
-        directFailedIds.current.add(currentVideoId);
-        directConsecutiveFails.current += 1;
       }
     });
     return () => {
@@ -706,9 +1064,6 @@ export function MobilePlayer() {
     if (!cache) return;
 
     setDiscogsTracks((prev) => (prev.every(isDemoTrack) ? cache.discogsTracks : prev));
-    if (verifiedTracksRef.current.length === 0) {
-      setVerifiedTracks(cache.playableTracks);
-    }
   }, [isCacheReady]);
 
   // Phase 3: useDiscogsSync owns auth-driven loading. It pulls cache, runs a
@@ -727,24 +1082,44 @@ export function MobilePlayer() {
     if (discogsTracks.length > prevDiscogsCountRef.current && discogsTracks.length > 0) {
       prevDiscogsCountRef.current = discogsTracks.length;
       
-      batchLoadCoverArtFromDb(discogsTracks, updateDiscogsTrack).then(dbLoadCount => {
+      batchLoadCoverArtFromDb(discogsTracks, applyCoverUpdate).then(dbLoadCount => {
         if (dbLoadCount > 0) activityToast(`Loaded ${dbLoadCount} cover arts from cache`);
-        scrapeCoverArt(discogsTracks, updateDiscogsTrack, true);
+        scrapeCoverArt(discogsTracks, applyCoverUpdate, true);
       });
     }
-  }, [discogsTracks.length, batchLoadCoverArtFromDb, scrapeCoverArt, updateDiscogsTrack]);
+  }, [discogsTracks.length, batchLoadCoverArtFromDb, scrapeCoverArt, applyCoverUpdate]);
 
+  // Local fallback copy for a connected account (30-minute TTL; the cloud
+  // cache is the primary layer). Written after the library has been quiet for
+  // a few seconds and when the page is hidden, never on every change:
+  // serialising a large library is tens of milliseconds on the main thread.
+  const localCacheRef = useRef<{ username: string; tracks: Track[] } | null>(null);
+  const localCacheTimerRef = useRef<number | null>(null);
+  const flushLocalCache = useCallback(() => {
+    if (localCacheTimerRef.current) window.clearTimeout(localCacheTimerRef.current);
+    localCacheTimerRef.current = null;
+    const pending = localCacheRef.current;
+    localCacheRef.current = null;
+    if (pending) writeDiscogsCache(pending.username, pending.tracks);
+  }, []);
   useEffect(() => {
     const username = credentials?.username;
     // Same rule as the cloud cache: the demo crate never reaches localStorage.
     if (!username || discogsTracks.length === 0 || discogsTracks.every(isDemoTrack)) return;
-
-    const playable =
-      verifiedTracks.length > 0
-        ? verifiedTracks
-        : discogsTracks.filter((track) => !!track.youtubeId || !!track.bandcampEmbedSrc);
-    writeDiscogsCache(username, discogsTracks, playable);
-  }, [credentials?.username, discogsTracks, verifiedTracks]);
+    localCacheRef.current = { username, tracks: discogsTracks };
+    if (localCacheTimerRef.current) window.clearTimeout(localCacheTimerRef.current);
+    localCacheTimerRef.current = window.setTimeout(flushLocalCache, 5000);
+  }, [credentials?.username, discogsTracks, flushLocalCache]);
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flushLocalCache(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flushLocalCache);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flushLocalCache);
+      flushLocalCache();
+    };
+  }, [flushLocalCache]);
 
   // Track if we've auto-started playback
   const hasAutoStartedRef = useRef(false);
@@ -770,98 +1145,146 @@ export function MobilePlayer() {
   // shuffle/sequential order). A direct setPlaylist(filteredTracks) here would
   // overwrite that order on every track resolution and break shuffle.
 
-  // Auto-resolve YouTube with a 3-second skip window for the active track.
+  const autoSkip = useCallback((reason: 'unreachable' | 'dead', trackId: string) => {
+    if (reason === 'unreachable') unreachableSkipsRef.current += 1;
+    else deadTrackSkipsRef.current += 1;
+    const unreachable = unreachableSkipsRef.current >= MAX_UNREACHABLE_SKIPS;
+    if (unreachable || deadTrackSkipsRef.current >= MAX_DEAD_TRACK_SKIPS) {
+      unreachableSkipsRef.current = 0;
+      deadTrackSkipsRef.current = 0;
+      stalledTrackIdRef.current = trackId;
+      setIsPlaying(false);
+      // A skip made a moment ago still has a short timer that sets "playing";
+      // the stop is repeated after it so the transport shows the truth.
+      window.setTimeout(() => {
+        if (stalledTrackIdRef.current === trackId) setIsPlaying(false);
+      }, 200);
+      toast.error(
+        unreachable
+          ? 'Can\u2019t reach the video search right now. Playback is paused; press play to try again.'
+          : 'No playable video found for the last several tracks. Playback is paused; press play or pick a track.',
+        { id: 'auto-skip-stopped', duration: 8000 },
+      );
+      return;
+    }
+    skipNext();
+  }, [skipNext, setIsPlaying]);
+
+  const currentTrackId = currentTrack?.id;
+
+  // Find the video for the active track. Keyed on the track id (and a manual
+  // retry counter) only: the track object is replaced whenever any of its
+  // fields is patched, and a lookup in flight must survive that.
   useEffect(() => {
-    if (!currentTrack) return;
-    if (currentTrack.id === lastSearchedTrackId.current) return;
-    lastSearchedTrackId.current = currentTrack.id;
+    const track = currentTrackRef.current;
+    if (!track) return;
+    lastSearchedTrackId.current = track.id;
 
-    if (currentTrack.youtubeId) {
-      setCurrentVideoId(currentTrack.youtubeId);
-      applyTrackPatch(currentTrack.id, { workingStatus: 'working' });
-    } else {
-      const trackId = currentTrack.id;
-      let cancelled = false;
-      let timedOut = false;
+    if (track.youtubeId) {
+      setCurrentVideoId(track.youtubeId);
+      applyTrackPatch(track.id, { workingStatus: 'working' });
+      return;
+    }
 
-      // Stop the previous track from playing through the iframe while the new
-      // track resolves. Without this, audio bleeds across selections.
-      setCurrentVideoId('');
+    const trackId = track.id;
+    let isCurrent = true;
+    let timedOut = false;
+    let settled = false;
 
-      const markAsNonWorking = () => {
-        applyTrackPatch(trackId, { workingStatus: 'non_working' });
-      };
+    // Silence the previous track while this one is looked up: the old audio
+    // must not run on under the new track's title. With no id to show,
+    // YouTubePlayer stops its video (no "paused" event is raised, so the play
+    // intent survives and the new video starts by itself once it is found).
+    setCurrentVideoId('');
 
-      // Give every pending track a uniform 3s window (no fast-skip for
-      // previously-non_working — rescan may have fixed them). The timeout is
-      // skipped if the player is actually playing/buffering — never interrupt
-      // audio that's already producing sound.
-      const skipDelay = 3000;
-      const timeoutId = window.setTimeout(() => {
-        if (cancelled) return;
-        if (!hasUserInteractedRef.current) return;
-        // Don't skip a track that's actually playing or buffering its audio.
-        const yt = playerRef.current;
-        if (yt && typeof yt.getPlayerState === 'function') {
-          const state = yt.getPlayerState();
-          if (state === 1 /* playing */ || state === 3 /* buffering */) {
-            return;
-          }
-        }
-        timedOut = true;
-        markAsNonWorking();
-        setCurrentVideoId('');
-        skipNext();
-      }, skipDelay);
+    // After 3s without an answer, move on. The lookup has not said the track
+    // is dead, so its status is left alone; a late answer is still recorded.
+    const timeoutId = window.setTimeout(() => {
+      if (!isCurrent || settled) return;
+      if (!hasUserInteractedRef.current) return;
+      // Linked in the meantime (verifier, cloud load): it is loading or about
+      // to; the player picks the id up from the track itself.
+      const live = currentTrackRef.current;
+      if (live && live.id === trackId && live.youtubeId) return;
+      // Never skip a track that is producing sound (it can have picked up a
+      // link from the background verifier in the meantime).
+      const yt = playerRef.current;
+      if (yt && typeof yt.getPlayerState === 'function') {
+        const state = yt.getPlayerState();
+        if (state === 1 /* playing */ || state === 3 /* buffering */) return;
+      }
+      timedOut = true;
+      autoSkip('unreachable', trackId);
+    }, 3000);
 
-      (async () => {
-        const media = await resolveMediaForTrack(currentTrack);
+    type Found = {
+      videoId: string;
+      outcome: 'found' | 'none' | 'error';
+      youtubeCandidates?: string[];
+      coverUrl?: string;
+      coverUrls?: string[];
+    };
+    (async (): Promise<Found> => {
+      try {
+        const media = await resolveMediaForTrack(track);
         // 'in' narrowing: with strict:false, the provider===null union member is
         // not excluded by a discriminant check, so narrow by property presence.
         if (media.provider === 'youtube' && 'youtubeId' in media && media.youtubeId) {
           return {
             videoId: media.youtubeId,
+            outcome: 'found',
             youtubeCandidates: media.youtubeCandidates,
             coverUrl: media.coverUrl,
             coverUrls: media.coverUrls,
           };
         }
+      } catch {
+        // A failed release lookup is not a verdict; the search below decides.
+      }
+      try {
+        return await searchForVideoDetailed(track);
+      } catch {
+        return { videoId: '', outcome: 'error' };
+      }
+    })().then(({ videoId, outcome, youtubeCandidates, coverUrl, coverUrls }) => {
+      settled = true;
+      window.clearTimeout(timeoutId);
+      // The background verifier can have linked this track while the lookup
+      // ran, and that video may already be playing. It is never swapped out
+      // or skipped because of what this lookup found afterwards.
+      const live = currentTrackRef.current;
+      const linkedMeanwhile = live && live.id === trackId ? live.youtubeId : '';
+      if (linkedMeanwhile) {
+        if (isCurrent) setCurrentVideoId(linkedMeanwhile);
+        if (outcome === 'found') applyTrackPatch(trackId, { coverUrl, coverUrls });
+        return;
+      }
+      if (outcome === 'found' && videoId) {
+        // Worth keeping even if the listener has moved on.
+        applyTrackPatch(trackId, {
+          youtubeId: videoId,
+          youtubeCandidates,
+          coverUrl,
+          coverUrls,
+          workingStatus: 'working',
+        });
+        if (isCurrent) setCurrentVideoId(videoId);
+        return;
+      }
+      // Only "the search answered and has nothing" marks a track as dead.
+      if (outcome === 'none') applyTrackPatch(trackId, { workingStatus: 'non_working' });
+      // On the title screen nothing is skipped; and a track the 3s timer
+      // already moved on from is not skipped twice.
+      if (!isCurrent || timedOut || !hasUserInteractedRef.current) return;
+      autoSkip(outcome === 'none' ? 'dead' : 'unreachable', trackId);
+    });
 
-        const videoId = await searchForVideo(currentTrack);
-        return { videoId, youtubeCandidates: undefined, coverUrl: undefined, coverUrls: undefined };
-      })().then(({ videoId, youtubeCandidates, coverUrl, coverUrls }) => {
-        if (cancelled) return;
-        if (videoId) {
-          setCurrentVideoId(videoId);
-          applyTrackPatch(trackId, {
-            youtubeId: videoId,
-            youtubeCandidates,
-            coverUrl,
-            coverUrls,
-            workingStatus: 'working',
-          });
-          window.clearTimeout(timeoutId);
-        } else {
-          if (!timedOut && hasUserInteractedRef.current) {
-            // Only skip if user has started listening
-            markAsNonWorking();
-            setCurrentVideoId('');
-            window.clearTimeout(timeoutId);
-            skipNext();
-          } else if (!timedOut) {
-            // On title screen: just mark non_working, don't skip
-            markAsNonWorking();
-            window.clearTimeout(timeoutId);
-          }
-        }
-      });
-
-      return () => {
-        cancelled = true;
-        window.clearTimeout(timeoutId);
-      };
-    }
-  }, [currentTrack, resolveMediaForTrack, searchForVideo, skipNext, applyTrackPatch]);
+    return () => {
+      isCurrent = false;
+      window.clearTimeout(timeoutId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTrackId, resolveNonce]);
 
   // Pre-fetch YouTube IDs for next 4 tracks
   useEffect(() => {
@@ -876,21 +1299,28 @@ export function MobilePlayer() {
     upcomingTracks.forEach((t) => prefetchedRef.current.add(t.id));
 
     prefetchVideos(upcomingTracks).then((results) => {
+      // An empty answer here can be a failed request as easily as a missing
+      // video, so it does not mark the track; the lookup at play time decides.
       results.forEach((videoId, trackId) => {
-        if (videoId) {
-          applyTrackPatch(trackId, { youtubeId: videoId, workingStatus: 'working' });
-        } else {
-          applyTrackPatch(trackId, { workingStatus: 'non_working' });
-        }
+        if (videoId) applyTrackPatch(trackId, { youtubeId: videoId, workingStatus: 'working' });
       });
     });
   }, [currentIndex, playlist, prefetchVideos, applyTrackPatch]);
 
-  const handlePlayerStateChange = (state: number) => {
+  const handlePlayerStateChange = useCallback((state: number) => {
     if (state === 0) skipNext();
-    if (state === 1) setIsPlaying(true);
+    if (state === 1) {
+      // Something is audibly playing: the automatic-skip allowances start over.
+      unreachableSkipsRef.current = 0;
+      deadTrackSkipsRef.current = 0;
+      stalledTrackIdRef.current = null;
+      const playingId = currentTrackRef.current?.id;
+      if (playingId) reloadedAfterErrorRef.current.delete(playingId);
+      setIsPlaying(true);
+    }
     if (state === 2) setIsPlaying(false);
-  };
+  }, [skipNext, setIsPlaying]);
+
 
   // Phase A1 — direct-audio engine callbacks.
   const handleDirectEnded = useCallback(() => {
@@ -932,21 +1362,57 @@ export function MobilePlayer() {
   useMediaSession({
     track: currentTrack,
     isPlaying,
-    onPlay: play,
+    onPlay: handleMediaPlay,
     onPause: pause,
     onNext: skipNext,
     onPrev: skipPrev,
     onSeek: handleSeek,
+    positionSeconds: currentTime,
+    durationSeconds: directAudioUrl
+      ? directDuration || currentTrack?.duration || 0
+      : playerDuration || currentTrack?.duration || 0,
   });
+
+  const currentVideoIdRef = useRef(currentVideoId);
+  currentVideoIdRef.current = currentVideoId;
 
   const handlePlayerError = useCallback(
     async (code: number) => {
-      if (!currentTrack) return;
+      const track = currentTrackRef.current;
+      if (!track) return;
+      const trackId = track.id;
+      const videoId = currentVideoIdRef.current || track.youtubeId || '';
+      const stillCurrent = () => currentTrackRef.current?.id === trackId;
+      // The player can raise an error while this track has no video at all
+      // (nothing loaded, or the previous video just stopped). That says
+      // nothing about this track.
+      if (!videoId) return;
+      // An error that belongs to a video other than this track's (a late
+      // event from the previous one) says nothing about this track.
+      const player = playerRef.current;
+      const loadedId = player && typeof player.getVideoData === 'function' ? player.getVideoData()?.video_id : undefined;
+      if (loadedId && videoId && loadedId !== videoId) return;
 
-      if (code === 100 || code === 2 || code === 5) {
-        // Video unavailable - mark as non-working and skip.
-        applyTrackPatch(currentTrack.id, { workingStatus: 'non_working' });
-        skipNext();
+      if (code === 5) {
+        // An HTML5 playback error is often transient and says nothing about
+        // the video: reload it once where it stopped, then move on without
+        // marking the track as dead.
+        const yt = playerRef.current;
+        if (!reloadedAfterErrorRef.current.has(trackId) && videoId && yt && typeof yt.loadVideoById === 'function') {
+          reloadedAfterErrorRef.current.add(trackId);
+          const at = typeof yt.getCurrentTime === 'function' ? yt.getCurrentTime() : 0;
+          yt.loadVideoById(videoId);
+          if (at > 1 && typeof yt.seekTo === 'function') yt.seekTo(at, true);
+          return;
+        }
+        autoSkip('unreachable', trackId);
+        return;
+      }
+
+      if (code === 100 || code === 2) {
+        // Video removed or id invalid: mark as non-working and skip.
+        applyTrackPatch(trackId, { workingStatus: 'non_working' });
+        autoSkip('dead', trackId);
         return;
       }
 
@@ -954,40 +1420,52 @@ export function MobilePlayer() {
 
       // Phase A3 — before any network re-search, try the already-cached
       // alternate candidate (youtube2). Free, instant, quota-less.
-      if (!candidateTriedRef.current.has(currentTrack.id)) {
-        candidateTriedRef.current.add(currentTrack.id);
-        const cachedAlt = (currentTrack.youtubeCandidates || []).find(
-          (id) => id && id !== currentVideoId
-        );
+      if (!candidateTriedRef.current.has(trackId)) {
+        candidateTriedRef.current.add(trackId);
+        const cachedAlt = (track.youtubeCandidates || []).find((id) => id && id !== videoId);
         if (cachedAlt) {
           setCurrentVideoId(cachedAlt);
-          applyTrackPatch(currentTrack.id, { youtubeId: cachedAlt, workingStatus: 'working' });
+          applyTrackPatch(trackId, { youtubeId: cachedAlt, workingStatus: 'working' });
           return;
         }
       }
 
-      if (fallbackAttemptedRef.current.has(currentTrack.id)) {
+      if (fallbackAttemptedRef.current.has(trackId)) {
         // Already tried fallback, keep track in list but skip.
-        applyTrackPatch(currentTrack.id, { workingStatus: 'non_working' });
-        skipNext();
+        applyTrackPatch(trackId, { workingStatus: 'non_working' });
+        autoSkip('dead', trackId);
         return;
       }
 
-      fallbackAttemptedRef.current.add(currentTrack.id);
+      fallbackAttemptedRef.current.add(trackId);
 
-      const altId = await searchForVideo(currentTrack, { force: true, maxResults: 8 });
+      let result: { videoId: string; outcome: 'found' | 'none' | 'error' };
+      try {
+        result = await searchForVideoDetailed(track, { force: true, maxResults: 8 });
+      } catch {
+        result = { videoId: '', outcome: 'error' };
+      }
 
-      if (altId) {
-        setCurrentVideoId(altId);
-        applyTrackPatch(currentTrack.id, { youtubeId: altId, workingStatus: 'working' });
+      // The search took a while: the listener may be on another track by now.
+      // What was learned about THIS track is kept, but nothing is done to
+      // whatever is playing.
+      if (result.outcome === 'found' && result.videoId && result.videoId !== videoId) {
+        applyTrackPatch(trackId, { youtubeId: result.videoId, workingStatus: 'working' });
+        if (stillCurrent()) setCurrentVideoId(result.videoId);
+        return;
+      }
+      if (result.outcome === 'error') {
+        // No verdict: the same repair may be tried again later this session.
+        fallbackAttemptedRef.current.delete(trackId);
+        if (stillCurrent()) autoSkip('unreachable', trackId);
         return;
       }
 
       // No alternative found - keep row but skip.
-      applyTrackPatch(currentTrack.id, { workingStatus: 'non_working' });
-      skipNext();
+      applyTrackPatch(trackId, { workingStatus: 'non_working' });
+      if (stillCurrent()) autoSkip('dead', trackId);
     },
-    [currentTrack, currentVideoId, searchForVideo, skipNext, applyTrackPatch]
+    [searchForVideoDetailed, autoSkip, applyTrackPatch, playerRef]
   );
 
   // Bad-link repair: a "track" that reports a sub-30s duration against a
@@ -1022,41 +1500,23 @@ export function MobilePlayer() {
       toast.info(`No cached ${source} rows in the cloud yet`);
       return;
     }
-    const expandedReleases = new Set<string>();
-    for (const r of rows) {
-      if (r.track_position && r.release_id) expandedReleases.add(`${r.source}-${r.release_id}`);
-    }
-    const usable = rows.filter((r) => {
-      if (r.track_position) return true;
-      if (!r.release_id) return true;
-      return !expandedReleases.has(`${r.source}-${r.release_id}`);
-    });
-    const fromDb: Track[] = usable.map((row) => ({
-      id: row.track_id,
-      title: row.title,
-      artist: row.artist,
-      album: row.album || row.title,
-      year: row.year || 0,
-      genre: row.genre || 'Unknown',
-      label: row.label || 'Unknown',
-      duration: row.duration && row.duration > 0 ? row.duration : 240,
-      coverUrl: row.cover1 || '/placeholder.svg',
-      coverUrls: [row.cover1, row.cover2, row.cover3, row.cover4].filter(Boolean) as string[],
-      youtubeId: row.youtube1 || '',
-      youtubeCandidates: [row.youtube1, row.youtube2].filter(Boolean) as string[],
-      discogsReleaseId: row.release_id || undefined,
-      discogsTrackPosition: row.track_position || undefined,
-      country: row.country || undefined,
-      workingStatus: row.working_status,
-      source: row.source,
-    }));
+    noteCloudRows(rows);
+    const fromDb: Track[] = usableRows(rows).map(rowToTrack);
     // Let placeholders from the fresh pull re-expand
     for (const key of [...expandedReleaseIdsRef.current]) {
       if (key.startsWith(`${source}-`)) expandedReleaseIdsRef.current.delete(key);
     }
+    // ...but releases whose individual tracks came back are done.
+    for (const row of rows) {
+      if (row.track_position && row.release_id) {
+        const key = releaseKey(row.source, row.release_id);
+        expandedOkRef.current.add(key);
+        expandedReleaseIdsRef.current.add(key);
+      }
+    }
     setDiscogsTracks((prev) => [...prev.filter((t) => t.source !== source), ...fromDb]);
     toast.success(`Reloaded ${fromDb.length} ${source} tracks from cloud cache`);
-  }, [loadTracks, ownerKey]);
+  }, [loadTracks, ownerKey, noteCloudRows]);
 
   // Demo mode helper - open current track in YouTube
   const handleOpenInYouTube = useCallback(() => {
@@ -1110,9 +1570,11 @@ export function MobilePlayer() {
       toast.success(`Loaded ${releaseTracks.length} releases from CSV — expanding tracks…`);
 
       if (releaseTracks.length > 0) {
-        await upsertTracks(ownerKey, releaseTracks);
+        // The import is saved to the cloud by the changed-rows saver (the
+        // tracks are new, so all of them count as changed); a failure there
+        // is reported and retried without holding up the import.
         triggerImmediate();
-        // Background: expand each release into individual tracks (1 req/sec)
+        // Background: expand each release into individual tracks
         runTrackExpansion(releaseTracks, 'collection');
       }
     } catch (error) {
@@ -1129,15 +1591,56 @@ export function MobilePlayer() {
       toast.success(`Loaded ${releaseTracks.length} releases from CSV — expanding tracks…`);
 
       if (releaseTracks.length > 0) {
-        await upsertTracks(ownerKey, releaseTracks);
+        // The import is saved to the cloud by the changed-rows saver (the
+        // tracks are new, so all of them count as changed); a failure there
+        // is reported and retried without holding up the import.
         triggerImmediate();
-        // Background: expand each release into individual tracks (1 req/sec)
+        // Background: expand each release into individual tracks
         runTrackExpansion(releaseTracks, 'wantlist');
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to load CSV');
     }
   };
+
+  // "Clear data": this device and the cloud copy. Nothing pending may be
+  // written afterwards, and a cloud delete that fails is said out loud.
+  const handleClearData = useCallback(() => {
+    clearCSVData();
+    clearCollection();
+    clearWantlist();
+    clearCache();
+    // Drop every pending or remembered save first, so nothing recreates the
+    // rows that are about to be deleted.
+    clearEpochRef.current += 1;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    dirtyRef.current.clear();
+    examinedRef.current.clear();
+    savedSignaturesRef.current.clear();
+    saveFailuresRef.current = 0;
+    if (localCacheTimerRef.current) window.clearTimeout(localCacheTimerRef.current);
+    localCacheTimerRef.current = null;
+    localCacheRef.current = null;
+    if (credentials?.username) clearDiscogsCache(credentials.username);
+    deleteTracks(ownerKey).catch(() => {
+      toast.error('Cleared on this device, but the cloud copy could not be deleted. Try "Clear data" again when you are online.');
+    });
+    setDiscogsTracks([]);
+    setCurrentVideoId('');
+    setHasUserInteracted(false);
+    cachedRowsRef.current = [];
+    cacheHydratedRef.current = null;
+    hasAutoStartedRef.current = false;
+    lastSearchedTrackId.current = '';
+    prefetchedRef.current.clear();
+    fallbackAttemptedRef.current.clear();
+    candidateTriedRef.current.clear();
+    reloadedAfterErrorRef.current.clear();
+    expandedReleaseIdsRef.current.clear();
+    expandedOkRef.current.clear();
+    expandAttemptsRef.current.clear();
+  }, [clearCSVData, clearCollection, clearWantlist, clearCache, credentials?.username, deleteTracks, ownerKey]);
 
   // Retry a non_working track on demand (from playlist click)
   const handleClearCSV = () => {
@@ -1155,6 +1658,86 @@ export function MobilePlayer() {
     clearWantlist();
     setDiscogsTracks(prev => prev.filter(t => t.source !== 'wantlist'));
   };
+
+  // Decks: find a playable video for a track that has none yet, and keep it
+  // (the same patch the single player applies), so loading a deck also
+  // resolves the track for everything else.
+  const resolveVideoIdForDeck = useCallback(async (track: Track, failedIds: string[] = []): Promise<string | null> => {
+    const usable = (id?: string | null): id is string => !!id && !failedIds.includes(id);
+    if (usable(track.youtubeId)) return track.youtubeId;
+    try {
+      // A deck found the saved video unplayable: the cached alternate first
+      // (free), then a forced re-search, the same order the single player uses.
+      const cachedAlt = (track.youtubeCandidates || []).find(usable);
+      if (cachedAlt) {
+        applyTrackPatch(track.id, { youtubeId: cachedAlt, workingStatus: 'working' });
+        return cachedAlt;
+      }
+      if (failedIds.length === 0) {
+        const media = await resolveMediaForTrack(track);
+        if (media.provider === 'youtube' && 'youtubeId' in media && usable(media.youtubeId)) {
+          applyTrackPatch(track.id, {
+            youtubeId: media.youtubeId,
+            youtubeCandidates: media.youtubeCandidates,
+            workingStatus: 'working',
+          });
+          return media.youtubeId;
+        }
+      }
+      const found = await searchForVideo(track, failedIds.length > 0 ? { force: true, maxResults: 8 } : undefined);
+      if (usable(found)) {
+        applyTrackPatch(track.id, { youtubeId: found, workingStatus: 'working' });
+        return found;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }, [resolveMediaForTrack, searchForVideo, applyTrackPatch]);
+
+  // One set of props for the playlist panel, wherever it is shown: the
+  // phone's sheet, or each docked view of the desktop workspace. Memoised so
+  // the panel (itself memoised) does not re-render on every playback tick.
+  const exitPlaylist = useCallback(() => setActivePlaylistId(null), []);
+  const libraryLoading = (cacheStatus === 'loading' && !cloudGaveUp) || expansionsRunning > 0 || discogsSync.isSyncing;
+  const discogsUsername = credentials?.username;
+  const userEmail = user?.email;
+  const panelProps = useMemo(() => ({
+    playlist,
+    currentIndex,
+    onSelectTrack: selectTrack,
+    isDiscogsAuthenticated: isAuthenticated,
+    discogsUsername,
+    onDisconnectDiscogs: logout,
+    isUserLoggedIn,
+    userEmail,
+    onSignOut: signOut,
+    activeSources,
+    onToggleSource: handleToggleSource,
+    onSetSources: setActiveSources,
+    availableSources,
+    userPlaylists,
+    activePlaylistId,
+    libraryTracks: verifiedTracks,
+    onPlayPlaylist: handlePlayPlaylist,
+    onExitPlaylist: exitPlaylist,
+    onCreatePlaylist: createPlaylist,
+    onDeletePlaylist: deletePlaylist,
+    onRestorePlaylist: restorePlaylist,
+    onRenamePlaylist: renamePlaylist,
+    onAddTrackToPlaylist: addTrackToPlaylist,
+    onRemoveTrackFromPlaylist: removeTrackFromPlaylist,
+    onMoveTrackInPlaylist: moveTrackById,
+    onSetPlaylistTracks: setPlaylistTracks,
+    playlistsStorageError,
+    libraryLoading,
+  }), [
+    playlist, currentIndex, selectTrack, isAuthenticated, discogsUsername, logout, isUserLoggedIn,
+    userEmail, signOut, activeSources, handleToggleSource, availableSources, userPlaylists,
+    activePlaylistId, verifiedTracks, handlePlayPlaylist, exitPlaylist, createPlaylist, deletePlaylist,
+    restorePlaylist, renamePlaylist, addTrackToPlaylist, removeTrackFromPlaylist, moveTrackById,
+    setPlaylistTracks, playlistsStorageError, libraryLoading,
+  ]);
 
   // Loading states
   if (isAuthenticating) {
@@ -1226,8 +1809,15 @@ export function MobilePlayer() {
 
   // Main player view
   return (
-    <div className="flex flex-col h-screen bg-background overflow-hidden">
-      <div className="flex flex-col flex-1 safe-area overflow-hidden min-w-0 max-w-[440px] mx-auto w-full">
+    <div
+      className="flex flex-col lg:flex-row h-screen bg-background overflow-hidden"
+      data-desktop-workspace={workspaceVisible ? '' : undefined}
+    >
+      <div
+        className={`flex flex-col flex-1 safe-area overflow-hidden min-w-0 max-w-[440px] mx-auto w-full ${
+          isDesktop && workspaceOpen ? 'lg:mx-0 lg:flex-none lg:w-[420px] lg:border-r lg:border-border' : ''
+        } ${decksActive ? 'lg:hidden' : ''}`}
+      >
       {/* Header */}
       <header className="flex items-center justify-between px-3 sm:px-4 py-2 border-b border-border shrink-0 gap-2">
         {/* Logo — Option A: Vinyl aesthetic. Click to return to onboarding. */}
@@ -1257,25 +1847,21 @@ export function MobilePlayer() {
 
         {/* Settings + Menu */}
         <div className="flex items-center gap-1 shrink-0">
+          {decksEngaged && !decksActive && (
+            <button
+              type="button"
+              onClick={showDecks}
+              disabled={!isDesktop}
+              title={isDesktop ? 'The decks still have tracks loaded. Show them.' : 'The decks still have tracks loaded. Widen the window to get back to them.'}
+              className="h-7 px-2 rounded-full border border-primary/50 text-[10px] font-semibold uppercase tracking-wide text-primary hover:bg-primary/10 disabled:opacity-60"
+            >
+              Decks live
+            </button>
+          )}
           <SettingsDialog
             open={isOptionsOpen}
             onOpenChange={setIsOptionsOpen}
-            onClearData={() => {
-              clearCSVData();
-              clearCollection();
-              clearWantlist();
-              clearCache();
-              deleteTracks(ownerKey);
-              setDiscogsTracks([]);
-              setCurrentVideoId('');
-              setHasUserInteracted(false);
-              cachedRowsRef.current = [];
-              cacheHydratedRef.current = null;
-              hasAutoStartedRef.current = false;
-              lastSearchedTrackId.current = '';
-              prefetchedRef.current.clear();
-              fallbackAttemptedRef.current.clear();
-            }}
+            onClearData={handleClearData}
             playlistTracks={playlist}
             isDiscogsAuthenticated={isAuthenticated}
             discogsUsername={credentials?.username}
@@ -1294,8 +1880,10 @@ export function MobilePlayer() {
             onReloadWantlist={() => reloadSource('wantlist')}
           />
           <button
-            onClick={() => setSidebarOpen(prev => !prev)}
-            className="p-1.5 sm:p-2 text-muted-foreground hover:text-foreground"
+            onClick={togglePanel}
+            aria-label={isDesktop ? (workspaceOpen ? 'Hide playlist views' : 'Show playlist views') : 'Open playlist'}
+            aria-pressed={isDesktop ? workspaceOpen : undefined}
+            className="w-10 h-10 flex items-center justify-center text-muted-foreground hover:text-foreground"
           >
             <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
@@ -1308,7 +1896,7 @@ export function MobilePlayer() {
           <div className="bg-card border border-border rounded-2xl p-6 mx-4 shadow-2xl max-w-xs w-full">
             <h2 className="text-base font-semibold text-foreground mb-1">Return to start?</h2>
             <p className="text-sm text-muted-foreground mb-5">
-              Takes you back to the import screen. Your collection data is preserved.
+              Takes you back to the import screen. Your collection data is preserved.{decksEngaged ? ' The decks will stop and their loaded tracks will be cleared.' : ''}
             </p>
             <div className="flex gap-3">
               <button
@@ -1341,7 +1929,7 @@ export function MobilePlayer() {
           <MobileAlbumCover
             track={currentTrack}
             isPlaying={isPlaying}
-            onClick={togglePlay}
+            onClick={handleTogglePlay}
           />
         </div>
 
@@ -1387,7 +1975,7 @@ export function MobilePlayer() {
           isDisliked={currentTrack ? isTrackDisliked(currentTrack.id) : false}
           isShuffle={isShuffle}
           volume={audioController.volume}
-          onTogglePlay={togglePlay}
+          onTogglePlay={handleTogglePlay}
           onPrevious={skipPrev}
           onNext={skipNext}
           onSkipBackward={skipBackward}
@@ -1464,37 +2052,28 @@ export function MobilePlayer() {
         </div>
       )}
 
-      {/* Playlist sheet */}
-      <MobilePlaylistSheet
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        playlist={playlist}
-        currentIndex={currentIndex}
-        onSelectTrack={selectTrack}
-        isDiscogsAuthenticated={isAuthenticated}
-        discogsUsername={credentials?.username}
-        onDisconnectDiscogs={logout}
-        isUserLoggedIn={isUserLoggedIn}
-        userEmail={user?.email}
-        onSignOut={signOut}
-        activeSources={activeSources}
-        onToggleSource={handleToggleSource}
-        availableSources={availableSources}
-        userPlaylists={userPlaylists}
-        activePlaylistId={activePlaylistId}
-        libraryTracks={verifiedTracks}
-        onPlayPlaylist={handlePlayPlaylist}
-        onExitPlaylist={() => setActivePlaylistId(null)}
-        onCreatePlaylist={(name, trackIds) => createPlaylist(name, trackIds)}
-        onDeletePlaylist={deletePlaylist}
-        onRestorePlaylist={restorePlaylist}
-        onRenamePlaylist={renamePlaylist}
-        onAddTrackToPlaylist={addTrackToPlaylist}
-        onRemoveTrackFromPlaylist={removeTrackFromPlaylist}
-        onMoveTrackInPlaylist={moveTrackById}
-        onSetPlaylistTracks={setPlaylistTracks}
-      />
+      {/* Playlist sheet — the phone's panel. Desktop docks the same panel
+          in the workspace instead. */}
+      {!isDesktop && (
+        <MobilePlaylistSheet
+          isOpen={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          {...panelProps}
+        />
+      )}
       </div>{/* end player column */}
+
+      {(workspaceVisible || decksEngaged) && (
+        <DesktopWorkspace
+          panel={panelProps}
+          mode={workspaceMode}
+          onModeChange={setWorkspaceMode}
+          library={verifiedTracks}
+          resolveVideoId={resolveVideoIdForDeck}
+          hidden={!workspaceVisible}
+          onDecksEngagedChange={setDecksEngaged}
+        />
+      )}
     </div>
   );
 }

@@ -84,6 +84,9 @@ export function useDiscogsSync(args: UseDiscogsSyncArgs): UseDiscogsSyncReturn {
     if (!result.ok) {
       setError(result.error || 'sync_failed');
     } else {
+      // A sync that fetched everything but could not save some rows is still
+      // usable; say so instead of reporting a clean success.
+      if (result.failedRows) setError(`${result.failedRows} rows not saved to the cloud — tap Re-sync to retry`);
       onSyncResult?.(result);
       await refreshStatus();
     }

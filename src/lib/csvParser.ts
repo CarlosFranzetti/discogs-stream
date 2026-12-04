@@ -7,14 +7,25 @@ import { Track } from '@/types/track';
  * Catalog#, Artist, Title, Label, Format, Rating, Released, release_id, etc.
  */
 export function parseDiscogsCSV(csvContent: string, source: 'collection' | 'wantlist'): Track[] {
-  const lines = csvContent.split('\n').filter(line => line.trim());
+  return parseDiscogsCSVDetailed(csvContent, source).tracks;
+}
 
-  if (lines.length === 0) {
+/**
+ * Same parse, plus the number of rows dropped because their release id was
+ * already listed earlier in the file (the first row wins, so track ids stay unique).
+ */
+export function parseDiscogsCSVDetailed(
+  csvContent: string,
+  source: 'collection' | 'wantlist',
+): { tracks: Track[]; duplicates: number } {
+  const rows = tokenizeCSV(csvContent);
+
+  if (rows.length === 0) {
     throw new Error('CSV file is empty');
   }
 
   // Parse header row
-  const headers = parseCSVLine(lines[0]);
+  const headers = rows[0];
 
   // Find column indices
   const getColumnIndex = (possibleNames: string[]): number => {
@@ -40,14 +51,13 @@ export function parseDiscogsCSV(csvContent: string, source: 'collection' | 'want
   }
 
   const tracks: Track[] = [];
+  const seenIds = new Set<string>();
+  let duplicates = 0;
 
   // Parse data rows (skip header)
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line) continue;
-
+  for (let i = 1; i < rows.length; i++) {
     try {
-      const values = parseCSVLine(line);
+      const values = rows[i];
 
       const artist = values[artistIdx]?.trim() || 'Unknown Artist';
       const title = values[titleIdx]?.trim() || 'Unknown Title';
@@ -100,6 +110,11 @@ export function parseDiscogsCSV(csvContent: string, source: 'collection' | 'want
         source,
       };
 
+      if (seenIds.has(track.id)) {
+        duplicates++;
+        continue;
+      }
+      seenIds.add(track.id);
       tracks.push(track);
     } catch (err) {
       console.warn(`Failed to parse CSV line ${i + 1}:`, err);
@@ -111,41 +126,50 @@ export function parseDiscogsCSV(csvContent: string, source: 'collection' | 'want
     throw new Error('No valid tracks found in CSV file');
   }
 
-  return tracks;
+  return { tracks, duplicates };
 }
 
 /**
- * Parse a CSV line handling quoted fields
+ * Quote-aware CSV tokenizer: fields may contain commas, newlines (LF, CRLF or
+ * CR) and doubled quotes. A leading BOM is dropped; blank records are skipped.
  */
-function parseCSVLine(line: string): string[] {
-  const result: string[] = [];
-  let current = '';
+function tokenizeCSV(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
   let inQuotes = false;
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
 
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-    const nextChar = line[i + 1];
+  const endRow = () => {
+    row.push(field);
+    field = '';
+    if (!(row.length === 1 && row[0].trim() === '')) rows.push(row);
+    row = [];
+  };
 
-    if (char === '"') {
-      if (inQuotes && nextChar === '"') {
-        // Escaped quote
-        current += '"';
-        i++; // Skip next quote
+  for (; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false;
       } else {
-        // Toggle quotes
-        inQuotes = !inQuotes;
+        field += ch;
       }
-    } else if (char === ',' && !inQuotes) {
-      // Field separator
-      result.push(current);
-      current = '';
+    } else if (ch === '"' && field === '') {
+      // Only at the start of a field (RFC 4180). A quote in the middle of an
+      // unquoted field (12" in a title) is an ordinary character; treating it
+      // as an opening quote would swallow the rest of the file.
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      endRow();
     } else {
-      current += char;
+      field += ch;
     }
   }
-
-  // Add last field
-  result.push(current);
-
-  return result;
+  if (field !== '' || row.length > 0) endRow();
+  return rows;
 }

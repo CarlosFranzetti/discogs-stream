@@ -9,6 +9,12 @@ interface YouTubeVideo {
   thumbnail: string;
 }
 
+export type SearchOutcome = 'found' | 'none' | 'error';
+export interface SearchResult {
+  videoId: string;
+  outcome: SearchOutcome;
+}
+
 // Cache for YouTube video IDs to avoid repeated API calls
 const videoCache = new Map<string, string>();
 // Cache for tracks we know have no YouTube video
@@ -26,7 +32,9 @@ export function useYouTubeSearch() {
   // Important: use a ref so in-flight loops can see quota updates immediately
   // (state updates won't update existing closures until rerender).
   const quotaExceededRef = useRef(false);
-  const pendingSearches = useRef<Map<string, Promise<string>>>(new Map());
+  const pendingSearches = useRef<Map<string, Promise<SearchResult>>>(new Map());
+  const pendingForced = useRef<Map<string, Promise<SearchResult>>>(new Map());
+  const activeSearches = useRef(0);
   const lastSearchTime = useRef<number>(0);
   const MIN_SEARCH_INTERVAL = 500; // ms
 
@@ -51,46 +59,64 @@ export function useYouTubeSearch() {
     return null; // Unknown
   }, [getCacheKey]);
 
-  const searchForVideo = useCallback(
-    async (track: Track, options?: { force?: boolean; maxResults?: number }): Promise<string> => {
+  const finishSearch = useCallback(() => {
+    activeSearches.current = Math.max(0, activeSearches.current - 1);
+    if (activeSearches.current === 0) setIsSearching(false);
+  }, []);
+
+  /**
+   * Looks a track up and says how it ended:
+   * - found: an id (from the track, the cache or the backend)
+   * - none: the backend answered and has no video for this track
+   * - error: the request failed, threw, was rate-limited or hit quota (unknown)
+   * Concurrent calls for the same track share one request.
+   */
+  const searchForVideoDetailed = useCallback(
+    (track: Track, options?: { force?: boolean; maxResults?: number }): Promise<SearchResult> => {
       const force = options?.force ?? false;
       const maxResults = options?.maxResults ?? 5;
-
       const cacheKey = getCacheKey(track);
 
       // If track already has a youtubeId and we're not forcing a re-search, return it
       if (track.youtubeId && !force) {
-        return track.youtubeId;
+        return Promise.resolve({ videoId: track.youtubeId, outcome: 'found' });
       }
 
-      // Check cache first (unless forced)
-      if (!force && videoCache.has(cacheKey)) {
-        return videoCache.get(cacheKey)!;
+      if (!force) {
+        if (videoCache.has(cacheKey)) {
+          const cached = videoCache.get(cacheKey)!;
+          return Promise.resolve({ videoId: cached, outcome: cached ? 'found' : 'none' });
+        }
+        if (unavailableCache.has(cacheKey)) {
+          return Promise.resolve({ videoId: '', outcome: 'none' });
+        }
       }
 
-      // Check unavailable cache (unless forced)
-      if (!force && unavailableCache.has(cacheKey)) {
-        return '';
+      // Share an in-flight request for this track. A forced lookup only shares
+      // another forced one; a plain lookup may share either.
+      const sharedForced = pendingForced.current.get(cacheKey);
+      if (sharedForced) return sharedForced;
+      if (!force) {
+        const shared = pendingSearches.current.get(cacheKey);
+        if (shared) return shared;
       }
 
-      // Check if there's already a pending search for this track (unless forced)
-      if (!force && pendingSearches.current.has(cacheKey)) {
-        return pendingSearches.current.get(cacheKey)!;
-      }
+      const registry = force ? pendingForced.current : pendingSearches.current;
 
-      // Throttle requests
-      const now = Date.now();
-      const timeSinceLastSearch = now - lastSearchTime.current;
-      if (timeSinceLastSearch < MIN_SEARCH_INTERVAL) {
-        await new Promise(resolve => setTimeout(resolve, MIN_SEARCH_INTERVAL - timeSinceLastSearch));
-      }
-      lastSearchTime.current = Date.now();
-
+      activeSearches.current += 1;
       setIsSearching(true);
 
-      // Create the search promise
-      const searchPromise = (async () => {
+      const searchPromise: Promise<SearchResult> = (async () => {
+        // Yield once so the promise below is registered before any settle path runs.
+        await null;
         try {
+          // Throttle: reserve the next slot synchronously so concurrent callers
+          // for different tracks queue behind each other instead of bursting.
+          const now = Date.now();
+          const slot = Math.max(now, lastSearchTime.current + MIN_SEARCH_INTERVAL);
+          lastSearchTime.current = slot;
+          if (slot > now) await new Promise(resolve => setTimeout(resolve, slot - now));
+
           const query = `${track.artist} ${track.title}`;
 
           const { data, error } = await supabase.functions.invoke('youtube-search', {
@@ -111,18 +137,18 @@ export function useYouTubeSearch() {
             const status = (error as { context?: { status?: number } })?.context?.status;
             const msg = String(error.message || 'YouTube search failed');
 
-             if (status === 429 || isQuotaError(msg)) {
-               markQuotaExceeded();
+            if (status === 429 || isQuotaError(msg)) {
+              markQuotaExceeded();
             }
             // Do NOT cache as unavailable when backend fails (prevents false negatives)
-            return '';
+            return { videoId: '', outcome: 'error' };
           }
 
           // Some backend failures (like quota exceeded) are returned as 200 with an error payload
           // to avoid surfacing as a hard runtime error.
           if (data?.error === 'quota_exceeded') {
             markQuotaExceeded();
-            return '';
+            return { videoId: '', outcome: 'error' };
           }
 
           const videos: YouTubeVideo[] = data.videos || [];
@@ -131,7 +157,7 @@ export function useYouTubeSearch() {
             const videoId = videos[0].videoId;
             videoCache.set(cacheKey, videoId);
             unavailableCache.delete(cacheKey);
-            return videoId;
+            return { videoId, outcome: 'found' };
           }
 
           // Only cache as permanently unavailable when the DB confirmed it (source: 'db')
@@ -140,21 +166,26 @@ export function useYouTubeSearch() {
             unavailableCache.add(cacheKey);
             videoCache.set(cacheKey, '');
           }
-          return '';
+          return { videoId: '', outcome: 'none' };
         } catch {
-          return '';
+          return { videoId: '', outcome: 'error' };
         } finally {
-          setIsSearching(false);
-          pendingSearches.current.delete(cacheKey);
+          finishSearch();
+          if (registry.get(cacheKey) === searchPromise) registry.delete(cacheKey);
         }
       })();
 
-      if (!force) {
-        pendingSearches.current.set(cacheKey, searchPromise);
-      }
+      registry.set(cacheKey, searchPromise);
       return searchPromise;
     },
-    [getCacheKey, isQuotaError, markQuotaExceeded]
+    [getCacheKey, isQuotaError, markQuotaExceeded, finishSearch]
+  );
+
+  const searchForVideo = useCallback(
+    async (track: Track, options?: { force?: boolean; maxResults?: number }): Promise<string> => {
+      return (await searchForVideoDetailed(track, options)).videoId;
+    },
+    [searchForVideoDetailed]
   );
 
   const getSearchUrl = useCallback((track: Track): string => {
@@ -245,6 +276,7 @@ export function useYouTubeSearch() {
     isSearching,
     isQuotaExceeded,
     searchForVideo,
+    searchForVideoDetailed,
     getSearchUrl,
     prefetchVideos,
     isTrackAvailable,

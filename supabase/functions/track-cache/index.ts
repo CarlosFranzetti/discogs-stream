@@ -39,8 +39,46 @@ interface TrackCacheItem {
 // so possession of the key IS the authorization. OAuth users' owner_key is their
 // public Discogs username — guessable — so writes/deletes on those keys must
 // prove ownership with a valid HMAC session for that exact username.
+// Capability keys have the form `csv-<id>` (clients generate `csv-<uuid>`).
+const CSV_KEY_RE = /^csv-[A-Za-z0-9_-]{8,64}$/;
+
+const MAX_UPSERT_ITEMS = 500;
+// Identifier-like fields are rejected when too long. Display text is clipped
+// and an over-long URL is dropped instead, so one unusual release cannot make
+// a whole batch fail.
+const ID_LIMITS: Record<string, number> = {
+  owner_key: 200, source: 200, track_id: 200, track_position: 200,
+  country: 200, youtube1: 200, youtube2: 200, working_status: 200,
+};
+const TEXT_MAX = 500;
+const URL_MAX = 1000;
+const TEXT_FIELDS = ['artist', 'title', 'album', 'label', 'genre'];
+const URL_FIELDS = ['cover1', 'cover2', 'cover3', 'cover4'];
+
+// True when every text field is absent, null or a string, and every
+// identifier-like field is within its limit.
+function hasValidTextFields(item: unknown): boolean {
+  if (!item || typeof item !== 'object') return false;
+  const rec = item as Record<string, unknown>;
+  for (const field of [...TEXT_FIELDS, ...URL_FIELDS]) {
+    const v = rec[field];
+    if (v !== undefined && v !== null && typeof v !== 'string') return false;
+  }
+  for (const [field, max] of Object.entries(ID_LIMITS)) {
+    const v = rec[field];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== 'string' || v.length > max) return false;
+  }
+  return true;
+}
+
+const clipText = (v: string | null | undefined): string | null =>
+  v === undefined || v === null ? null : v.slice(0, TEXT_MAX);
+const boundedUrl = (v: string | null | undefined): string | null =>
+  v === undefined || v === null || v.length > URL_MAX ? null : v;
+
 async function isAuthorizedOwner(ownerKey: string, session: unknown): Promise<boolean> {
-  if (ownerKey.startsWith('csv-')) return true;
+  if (CSV_KEY_RE.test(ownerKey)) return true;
   const claims = await verifySession(typeof session === 'string' ? session : null);
   return !!claims && claims.username === ownerKey;
 }
@@ -85,7 +123,8 @@ serve(async (req) => {
 
         const { data, error } = await query;
         if (error) {
-          return new Response(JSON.stringify({ error: 'db_error' }), {
+          console.error('track-cache get db_error:', error.code, error.message);
+          return new Response(JSON.stringify({ error: 'db_error', code: error.code }), {
             status: 500,
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           });
@@ -109,23 +148,36 @@ serve(async (req) => {
         });
       }
 
+      if (items.length > MAX_UPSERT_ITEMS) {
+        return new Response(JSON.stringify({ error: 'too_many_items' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      if (!items.every(hasValidTextFields)) {
+        return new Response(JSON.stringify({ error: 'invalid_items' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
       const rows = items.map((item) => ({
         owner_key: String(item.owner_key || '').trim(),
         source: item.source,
         track_id: String(item.track_id || '').trim(),
         release_id: Number.isFinite(Number(item.release_id)) ? Number(item.release_id) : null,
         track_position: item.track_position ?? null,
-        artist: String(item.artist || '').trim(),
-        title: String(item.title || '').trim(),
-        album: item.album ?? null,
-        genre: item.genre ?? null,
-        label: item.label ?? null,
+        artist: String(item.artist || '').trim().slice(0, TEXT_MAX),
+        title: String(item.title || '').trim().slice(0, TEXT_MAX),
+        album: clipText(item.album),
+        genre: clipText(item.genre),
+        label: clipText(item.label),
         year: Number.isFinite(Number(item.year)) ? Number(item.year) : null,
         country: item.country ?? null,
-        cover1: item.cover1 ?? null,
-        cover2: item.cover2 ?? null,
-        cover3: item.cover3 ?? null,
-        cover4: item.cover4 ?? null,
+        cover1: boundedUrl(item.cover1),
+        cover2: boundedUrl(item.cover2),
+        cover3: boundedUrl(item.cover3),
+        cover4: boundedUrl(item.cover4),
         youtube1: item.youtube1 ?? null,
         youtube2: item.youtube2 ?? null,
         working_status: item.working_status || 'pending',
@@ -148,18 +200,27 @@ serve(async (req) => {
         });
       }
 
+      // Postgres rejects an ON CONFLICT batch that touches the same key twice
+      // ("cannot affect row a second time"), e.g. a collector owning two copies
+      // of a release. De-duplicate by track_id: last occurrence wins, order of
+      // first appearance is kept. (All rows share one owner_key, checked above.)
+      const byTrackId = new Map<string, (typeof rows)[number]>();
+      for (const r of rows) byTrackId.set(r.track_id, r);
+      const dedupedRows = [...byTrackId.values()];
+
       const { error } = await supabase
         .from('discogs_track_cache')
-        .upsert(rows, { onConflict: 'owner_key,track_id' });
+        .upsert(dedupedRows, { onConflict: 'owner_key,track_id' });
 
       if (error) {
-        return new Response(JSON.stringify({ error: 'db_error' }), {
+        console.error('track-cache upsert db_error:', error.code, error.message);
+        return new Response(JSON.stringify({ error: 'db_error', code: error.code }), {
           status: 500,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
 
-      return new Response(JSON.stringify({ ok: true, count: rows.length }), {
+      return new Response(JSON.stringify({ ok: true, count: dedupedRows.length }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
@@ -186,7 +247,8 @@ serve(async (req) => {
         .eq('owner_key', ownerKey);
 
       if (error) {
-        return new Response(JSON.stringify({ error: 'db_error' }), {
+        console.error('track-cache delete db_error:', error.code, error.message);
+        return new Response(JSON.stringify({ error: 'db_error', code: error.code }), {
           status: 500,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });

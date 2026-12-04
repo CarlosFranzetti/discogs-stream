@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, useMemo } from 'react';
 
 export interface AudioController {
   volume: number;
@@ -19,12 +19,14 @@ export function useAudioController(): AudioController {
   const isMutedRef = useRef(false);
 
   const syncPlayers = useCallback((vol: number, muted: boolean) => {
-    if (ytPlayerRef.current) {
+    // The iframe has no methods until its onReady has fired.
+    const yt = ytPlayerRef.current;
+    if (yt) {
       if (muted) {
-        ytPlayerRef.current.mute();
+        if (typeof yt.mute === 'function') yt.mute();
       } else {
-        ytPlayerRef.current.unMute();
-        ytPlayerRef.current.setVolume(vol);
+        if (typeof yt.unMute === 'function') yt.unMute();
+        if (typeof yt.setVolume === 'function') yt.setVolume(vol);
       }
     }
     if (audioElRef.current) {
@@ -59,5 +61,8 @@ export function useAudioController(): AudioController {
     if (el) syncPlayers(volumeRef.current, isMutedRef.current);
   }, [syncPlayers]);
 
-  return { volume, isMuted, setVolume, toggleMute, attachYTPlayer, attachAudioElement };
+  return useMemo(
+    () => ({ volume, isMuted, setVolume, toggleMute, attachYTPlayer, attachAudioElement }),
+    [volume, isMuted, setVolume, toggleMute, attachYTPlayer, attachAudioElement],
+  );
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { loadYouTubeApi } from '@/lib/youtubeApi';
 
 interface YouTubePlayerProps {
   videoId: string;
@@ -22,27 +23,38 @@ export function YouTubePlayer({
   onReady,
 }: YouTubePlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const isInitialized = useRef(false);
   const [currentVideoId, setCurrentVideoId] = useState(videoId);
+  const [ready, setReady] = useState(false);
   const isPlayingRef = useRef(isPlaying);
   useEffect(() => { isPlayingRef.current = isPlaying; }, [isPlaying]);
+
+  // The YT event handlers are wired once; they call through this ref so they
+  // always run the callbacks of the latest render.
+  const callbacksRef = useRef({ onReady, onStateChange, onError });
+  callbacksRef.current = { onReady, onStateChange, onError };
+
+  // Latest non-empty id the parent asked for, and the id the iframe actually
+  // holds. A request that arrives before the player is ready is picked up by
+  // onReady, so it is never dropped.
+  const latestIdRef = useRef(videoId);
+  if (videoId) latestIdRef.current = videoId;
+  const loadedIdRef = useRef('');
 
   const effectiveVideoId = videoId || currentVideoId;
 
   useEffect(() => {
-    if (!window.YT) {
-      const tag = document.createElement('script');
-      tag.src = 'https://www.youtube.com/iframe_api';
-      const firstScriptTag = document.getElementsByTagName('script')[0];
-      firstScriptTag.parentNode?.insertBefore(tag, firstScriptTag);
-      window.onYouTubeIframeAPIReady = () => { initPlayer(); };
-    } else if (window.YT.Player) {
-      initPlayer();
-    }
+    let cancelled = false;
+    let created = false;
+    let myPlayer: YT.Player | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
 
-    function initPlayer() {
-      if (isInitialized.current || !containerRef.current) return;
-      isInitialized.current = true;
+    const createPlayer = () => {
+      if (cancelled || created || !containerRef.current || !window.YT?.Player) return false;
+      created = true;
+
+      const initialId = latestIdRef.current;
+      loadedIdRef.current = initialId;
 
       const playerOptions: YT.PlayerOptions = {
         height: '100%',
@@ -61,43 +73,90 @@ export function YouTubePlayer({
         },
         events: {
           onReady: (event) => {
-            if (typeof event.target.unMute === 'function') {
-              event.target.unMute();
-              event.target.setVolume(100);
+            if (cancelled) return;
+            const target = event.target;
+            if (typeof target.unMute === 'function') {
+              target.unMute();
+              target.setVolume(100);
             }
-            onReady();
-            if (isPlayingRef.current && effectiveVideoId) {
-              event.target.playVideo();
+            callbacksRef.current.onReady();
+            const wanted = latestIdRef.current;
+            if (wanted && wanted !== loadedIdRef.current && typeof target.loadVideoById === 'function') {
+              loadedIdRef.current = wanted;
+              target.loadVideoById(wanted);
+              setCurrentVideoId(wanted);
             }
+            if (isPlayingRef.current && wanted && typeof target.playVideo === 'function') {
+              target.playVideo();
+            }
+            setReady(true);
           },
-          onStateChange: (event) => { onStateChange(event.data); },
-          onError: (event) => { onError?.(event.data); },
+          onStateChange: (event) => { callbacksRef.current.onStateChange(event.data); },
+          onError: (event) => { callbacksRef.current.onError?.(event.data); },
         },
       };
 
-      if (effectiveVideoId) playerOptions.videoId = effectiveVideoId;
-      playerRef.current = new window.YT.Player(containerRef.current, playerOptions);
-    }
+      if (initialId) playerOptions.videoId = initialId;
+      myPlayer = new window.YT.Player(containerRef.current, playerOptions);
+      playerRef.current = myPlayer;
+      return true;
+    };
+
+    const start = () => {
+      loadYouTubeApi().then(
+        () => {
+          if (cancelled || created) return;
+          // The loader can resolve with the bootstrap object before the widget
+          // script has defined `Player`; treat that like a failed attempt.
+          if (!createPlayer()) scheduleRetry();
+        },
+        () => { if (!cancelled && !created) scheduleRetry(); },
+      );
+    };
+
+    const scheduleRetry = () => {
+      if (cancelled || created) return;
+      const delay = Math.min(1000 * 2 ** attempt, 15000);
+      attempt += 1;
+      retryTimer = setTimeout(start, delay);
+    };
+
+    start();
 
     return () => {
-      if (playerRef.current) {
-        playerRef.current.destroy();
-        playerRef.current = null;
-        isInitialized.current = false;
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (myPlayer) {
+        if (typeof myPlayer.destroy === 'function') myPlayer.destroy();
+        // Another instance may already own the shared ref; only clear our own.
+        if (playerRef.current === myPlayer) playerRef.current = null;
       }
+      loadedIdRef.current = '';
+      setReady(false);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Load a new id once the player can take it. Never reloads the id the
+  // iframe already holds. An empty id means "nothing should be sounding"
+  // (the next track has no video yet): the current video is stopped, and the
+  // same id asked for again later is loaded afresh.
   useEffect(() => {
-    if (!playerRef.current) return;
-    if (videoId && videoId !== currentVideoId) {
-      if (typeof playerRef.current.loadVideoById === 'function') {
-        playerRef.current.loadVideoById(videoId);
-        setCurrentVideoId(videoId);
-        if (isPlayingRef.current) playerRef.current.playVideo();
+    const player = playerRef.current;
+    if (!ready || !player) return;
+    if (!videoId) {
+      if (loadedIdRef.current) {
+        loadedIdRef.current = '';
+        if (typeof player.stopVideo === 'function') player.stopVideo();
       }
+      return;
     }
-  }, [videoId, currentVideoId]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (videoId === loadedIdRef.current) return;
+    if (typeof player.loadVideoById !== 'function') return;
+    loadedIdRef.current = videoId;
+    player.loadVideoById(videoId);
+    setCurrentVideoId(videoId);
+    if (isPlayingRef.current && typeof player.playVideo === 'function') player.playVideo();
+  }, [videoId, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!playerRef.current) return;

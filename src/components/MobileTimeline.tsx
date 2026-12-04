@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, useId, useMemo } from 'react';
+import { useRef, useState, useEffect, useId, useMemo } from 'react';
 
 interface MobileTimelineProps {
   currentTime: number;
@@ -68,10 +68,33 @@ function buildWaveformPath(amplitudes: number[]): string {
 
 export function MobileTimeline({ currentTime, duration, onSeek, trackId }: MobileTimelineProps) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
+  // While dragging, the playhead follows the pointer from local state and the
+  // player is told once, on release.
+  const [dragFraction, setDragFraction] = useState<number | null>(null);
   const uid = useId();
+  const isDragging = dragFraction !== null;
 
-  const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const onSeekRef = useRef(onSeek);
+  const durationRef = useRef(duration);
+  onSeekRef.current = onSeek;
+  durationRef.current = Number.isFinite(duration) ? duration : 0;
+  const endDragRef = useRef<(() => void) | null>(null);
+
+  // Drop any drag listeners if the component goes away mid-drag.
+  useEffect(() => () => { endDragRef.current?.(); }, []);
+  // A drag started on one track is abandoned when another track takes over.
+  useEffect(() => { endDragRef.current?.(); }, [trackId]);
+
+  // Either value can be missing for a moment while a video loads; the bar
+  // then shows zero rather than passing NaN into the SVG.
+  const safeTime = Number.isFinite(currentTime) ? currentTime : 0;
+  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const shownTime = isDragging ? (dragFraction as number) * safeDuration : safeTime;
+  const progress = isDragging
+    ? (dragFraction as number) * 100
+    : safeDuration > 0
+      ? Math.max(0, Math.min(100, (safeTime / safeDuration) * 100))
+      : 0;
 
   const amplitudes = useMemo(() => {
     const seed = trackId ? hashString(trackId) : 42;
@@ -80,51 +103,67 @@ export function MobileTimeline({ currentTime, duration, onSeek, trackId }: Mobil
 
   const wavePath = useMemo(() => buildWaveformPath(amplitudes), [amplitudes]);
 
-  const handleSeek = useCallback(
-    (clientX: number) => {
-      if (!trackRef.current) return;
-      const rect = trackRef.current.getBoundingClientRect();
-      const x = clientX - rect.left;
-      const percentage = Math.max(0, Math.min(1, x / rect.width));
-      onSeek(percentage * duration);
-    },
-    [duration, onSeek]
-  );
+  const fractionAt = (clientX: number): number => {
+    const el = trackRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  };
+
+  /** Runs a drag with the given listeners; `commit` seeks, abandoning does not. */
+  const beginDrag = (
+    startX: number,
+    attach: (move: (x: number) => void, finish: (commit: boolean) => void) => () => void,
+  ) => {
+    endDragRef.current?.();
+    let last = fractionAt(startX);
+    setDragFraction(last);
+    let detach: (() => void) | null = null;
+    const end = () => {
+      detach?.();
+      detach = null;
+      endDragRef.current = null;
+      setDragFraction(null);
+    };
+    detach = attach(
+      (x) => { last = fractionAt(x); setDragFraction(last); },
+      (commit) => {
+        end();
+        const d = durationRef.current;
+        if (commit && d > 0) onSeekRef.current(last * d);
+      },
+    );
+    endDragRef.current = end;
+  };
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    setIsDragging(true);
-    handleSeek(e.clientX);
-
-    const handleMouseMove = (e: MouseEvent) => {
-      handleSeek(e.clientX);
-    };
-
-    const handleMouseUp = () => {
-      setIsDragging(false);
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
-    };
-
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
+    beginDrag(e.clientX, (move, finish) => {
+      const onMove = (ev: MouseEvent) => move(ev.clientX);
+      const onUp = () => finish(true);
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+      return () => {
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+      };
+    });
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    setIsDragging(true);
-    handleSeek(e.touches[0].clientX);
-
-    const handleTouchMove = (e: TouchEvent) => {
-      handleSeek(e.touches[0].clientX);
-    };
-
-    const handleTouchEnd = () => {
-      setIsDragging(false);
-      document.removeEventListener('touchmove', handleTouchMove);
-      document.removeEventListener('touchend', handleTouchEnd);
-    };
-
-    document.addEventListener('touchmove', handleTouchMove);
-    document.addEventListener('touchend', handleTouchEnd);
+    beginDrag(e.touches[0].clientX, (move, finish) => {
+      const onMove = (ev: TouchEvent) => { if (ev.touches[0]) move(ev.touches[0].clientX); };
+      const onEnd = () => finish(true);
+      const onCancel = () => finish(false);
+      document.addEventListener('touchmove', onMove);
+      document.addEventListener('touchend', onEnd);
+      document.addEventListener('touchcancel', onCancel);
+      return () => {
+        document.removeEventListener('touchmove', onMove);
+        document.removeEventListener('touchend', onEnd);
+        document.removeEventListener('touchcancel', onCancel);
+      };
+    });
   };
 
   // Sanitize uid for use in SVG id attributes
@@ -179,8 +218,8 @@ export function MobileTimeline({ currentTime, duration, onSeek, trackId }: Mobil
       </div>
 
       <div className="flex justify-between text-[10px] sm:text-xs text-muted-foreground px-1">
-        <span>{formatTime(currentTime)}</span>
-        <span>{formatTime(duration)}</span>
+        <span>{formatTime(shownTime)}</span>
+        <span>{formatTime(safeDuration)}</span>
       </div>
     </div>
   );

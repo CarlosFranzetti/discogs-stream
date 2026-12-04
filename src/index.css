@@ -189,6 +189,15 @@
       margin: 0 auto;
     }
   }
+
+  /* Desktop workspace (player + docked playlist views, or the decks) uses
+     the full window. Scoped with :has so every other screen keeps the
+     phone-width column above. */
+  @media (min-width: 1024px) {
+    #root:has([data-desktop-workspace]) {
+      max-width: none;
+    }
+  }
 }
 
 @layer components {

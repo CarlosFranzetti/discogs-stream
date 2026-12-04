@@ -6,8 +6,7 @@ import {
   filterTracks,
   type FacetKey,
   type FacetOption,
-  type FacetSelections,
-} from '@/lib/facets';
+  type FacetSelections, facetKey } from '@/lib/facets';
 import type { Track } from '@/types/track';
 import { SORT_LABELS, type PickerTarget, type SortKey } from './FacetRail';
 
@@ -133,8 +132,12 @@ function FacetMode({ facet, tracks, searchTerms, selections, onApply, onCancel }
     [tracks, searchTerms, draftSelections],
   );
 
+  // By folded key, so a value stored in another spelling is un-ticked by its row.
   const toggle = (value: string) =>
-    setDraft((d) => (d.includes(value) ? d.filter((v) => v !== value) : [...d, value]));
+    setDraft((d) => {
+      const key = facetKey(value);
+      return d.some((v) => facetKey(v) === key) ? d.filter((v) => facetKey(v) !== key) : [...d, value];
+    });
 
   return (
     <div className="flex flex-col flex-1 min-h-0">

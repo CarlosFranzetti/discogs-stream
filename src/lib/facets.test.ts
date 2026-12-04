@@ -4,6 +4,7 @@ import {
   EMPTY_FACETS,
   countSelected,
   facetOptions,
+  facetsWithChoices,
   facetValue,
   filterTracks,
   formatRuntime,
@@ -217,5 +218,44 @@ describe('formatRuntime', () => {
     expect(formatRuntime(240)).toBe('4:00');
     expect(formatRuntime(3600)).toBe('1h 00m');
     expect(formatRuntime(3725)).toBe('1h 02m');
+  });
+});
+
+describe('case folding', () => {
+  it('groups labels case-insensitively, showing the first spelling, and keeps numbered labels apart', () => {
+    const tracks = [
+      mk({ label: 'Planet E' }),
+      mk({ label: 'planet e' }),
+      mk({ label: ' PLANET E ' }),
+      mk({ label: 'Fire (2)' }),
+      mk({ label: 'Fire (3)' }),
+    ];
+    const opts = facetOptions(tracks, [], EMPTY_FACETS, 'label');
+    expect(opts.map((o) => [o.value, o.count])).toEqual([['Planet E', 3], ['Fire (2)', 1], ['Fire (3)', 1]]);
+  });
+
+  it('matches a selection stored as a display value against differently written tracks', () => {
+    const tracks = [mk({ label: 'Planet E' }), mk({ label: 'planet e' }), mk({ label: 'Tresor' })];
+    const selections = sel({ label: ['Planet E'] });
+    expect(filterTracks(tracks, [], selections)).toHaveLength(2);
+    expect(matchesFacets(tracks[1], selections)).toBe(true);
+    // a selection written another way still matches, and is marked selected in the options
+    const other = sel({ label: ['PLANET E'] });
+    expect(filterTracks(tracks, [], other)).toHaveLength(2);
+    const opts = facetOptions(tracks, [], other, 'label');
+    expect(opts.find((o) => o.value === 'Planet E')?.selected).toBe(true);
+    expect(opts).toHaveLength(2);
+  });
+
+  it('keeps a selected value with no tracks so it can be un-ticked', () => {
+    const opts = facetOptions([mk({ label: 'Tresor' })], [], sel({ label: ['Nowhere'] }), 'label');
+    expect(opts[0]).toEqual({ value: 'Nowhere', count: 0, selected: true });
+  });
+
+  it('facetsWithChoices needs two distinct folded values', () => {
+    const same = [mk({ label: 'Tresor' }), mk({ label: 'tresor' })];
+    expect(facetsWithChoices(same)).not.toContain('label');
+    const diff = [mk({ label: 'Tresor' }), mk({ label: 'Planet E', genre: 'House', year: 2001, country: 'US' })];
+    expect(facetsWithChoices(diff)).toEqual(['genre', 'label', 'decade', 'country']);
   });
 });

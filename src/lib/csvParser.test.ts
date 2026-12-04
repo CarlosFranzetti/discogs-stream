@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDiscogsCSV } from './csvParser';
+import { parseDiscogsCSV, parseDiscogsCSVDetailed } from './csvParser';
 
 describe('parseDiscogsCSV', () => {
   it('should parse a basic CSV with headers', () => {
@@ -62,5 +62,51 @@ Led Zeppelin,IV,Atlantic,1971,654321`;
     expect(tracks[1].artist).toBe('Led Zeppelin');
     expect(tracks[0].discogsReleaseId).toBe(123456);
     expect(tracks[1].discogsReleaseId).toBe(654321);
+  });
+
+  it('keeps a quoted newline inside one record (reviewer probe)', () => {
+    const csv = 'Artist,Title,release_id,Notes\nFoo,Bar,111,"line one\nx"\nBaz,Qux,222,plain\n';
+    const tracks = parseDiscogsCSV(csv, 'collection');
+    expect(tracks.map((t) => [t.id, t.artist, t.title])).toEqual([
+      ['csv-collection-111', 'Foo', 'Bar'],
+      ['csv-collection-222', 'Baz', 'Qux'],
+    ]);
+  });
+
+  it('treats a quote in the middle of an unquoted field as an ordinary character', () => {
+    const rows = Array.from({ length: 50 }, (_, i) => `Artist ${i},Tune ${i},${1000 + i},x`);
+    rows[2] = 'Artist 2,Foo 12" Remix,1002,x';
+    const tracks = parseDiscogsCSV(`Artist,Title,release_id,Notes\n${rows.join('\n')}\n`, 'collection');
+    expect(tracks).toHaveLength(50);
+    expect(tracks[2].title).toBe('Foo 12" Remix');
+    expect(tracks[49].id).toBe('csv-collection-1049');
+  });
+
+  it('handles doubled quotes, commas, CRLF, a BOM and a trailing newline', () => {
+    const csv = '\uFEFFArtist,Title,release_id\r\n"A, B","He said ""hi""",5\r\nC,D,6\r\n';
+    const tracks = parseDiscogsCSV(csv, 'wantlist');
+    expect(tracks).toHaveLength(2);
+    expect(tracks[0].artist).toBe('A, B');
+    expect(tracks[0].title).toBe('He said "hi"');
+    expect(tracks[1].id).toBe('csv-wantlist-6');
+  });
+
+  it('handles CRLF inside a quoted field', () => {
+    const csv = 'Artist,Title,release_id,Notes\r\nA,B,1,"x\r\ny"\r\nC,D,2,z';
+    expect(parseDiscogsCSV(csv, 'collection').map((t) => t.id)).toEqual(['csv-collection-1', 'csv-collection-2']);
+  });
+
+  it('keeps the first row of a release listed twice and counts the duplicate', () => {
+    const csv = 'Artist,Title,release_id\nA,First,5\nA,Second,5\nB,Other,6';
+    const { tracks, duplicates } = parseDiscogsCSVDetailed(csv, 'collection');
+    expect(duplicates).toBe(1);
+    expect(tracks.map((t) => [t.id, t.title])).toEqual([['csv-collection-5', 'First'], ['csv-collection-6', 'Other']]);
+    expect(new Set(tracks.map((t) => t.id)).size).toBe(tracks.length);
+    expect(parseDiscogsCSV(csv, 'collection')).toHaveLength(2);
+  });
+
+  it('skips blank lines between records', () => {
+    const csv = 'Artist,Title,release_id\n\nA,B,1\n\n\nC,D,2\n';
+    expect(parseDiscogsCSV(csv, 'collection')).toHaveLength(2);
   });
 });

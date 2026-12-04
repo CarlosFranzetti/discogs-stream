@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { Track } from '@/types/track';
 import { supabase } from '@/integrations/supabase/client';
+import { discogsPublic } from '@/lib/discogsPublic';
 
 interface ScrapeProgress {
   completed: number;
@@ -109,11 +110,10 @@ export function useCoverArtScraper() {
     if (cachedUrl) return cachedUrl;
 
     try {
-      const { data, error } = await supabase.functions.invoke('discogs-public', {
-        body: { release_id: releaseId },
-      });
-
-      if (error) return null;
+      const data = await discogsPublic<{ cover_image?: string; thumb?: string }>(
+        { release_id: releaseId },
+        'normal',
+      );
 
       const coverUrl = data?.cover_image || data?.thumb;
       if (coverUrl) {

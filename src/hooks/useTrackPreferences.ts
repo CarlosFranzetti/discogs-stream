@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Track } from '@/types/track';
+import { isDemoTrack } from '@/data/demoCrate';
 
 interface TrackPreference {
   id: string;
@@ -74,7 +75,8 @@ export function useTrackPreferences(userId: string | undefined) {
 
   const savePreference = useCallback(
     async (track: Track, preference: 'liked' | 'disliked') => {
-      if (!userId) return;
+      // Demo tracks are session-only and never reach the cloud.
+      if (!userId || isDemoTrack(track)) return;
 
       try {
         const { error } = await supabase
@@ -105,7 +107,7 @@ export function useTrackPreferences(userId: string | undefined) {
 
   const removePreference = useCallback(
     async (trackId: string) => {
-      if (!userId) return;
+      if (!userId || isDemoTrack({ id: trackId })) return;
 
       try {
         const { error } = await supabase

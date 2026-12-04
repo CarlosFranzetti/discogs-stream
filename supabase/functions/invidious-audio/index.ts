@@ -107,7 +107,8 @@ function pickBestAudio(candidates: AudioCandidate[]): AudioCandidate | null {
 /** Invidious returns instance-relative URLs when proxying — make them absolute. */
 function absoluteUrl(url: string, instance: string): string {
   try {
-    return new URL(url, instance).toString()
+    const resolved = new URL(url, instance)
+    return resolved.protocol === 'https:' ? resolved.toString() : ''
   } catch {
     return ''
   }
@@ -305,7 +306,7 @@ serve(async (req) => {
   } catch (error) {
     console.error('[Invidious] Error:', error)
     return jsonResponse(
-      { success: false, error: error instanceof Error ? error.message : String(error) },
+      { success: false, error: 'server_error' },
       500
     )
   }

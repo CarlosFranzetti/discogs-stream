@@ -1,10 +1,11 @@
+import { memo } from 'react';
 import { Track } from '@/types/track';
 
 interface MobileTrackInfoProps {
   track: Track | null;
 }
 
-export function MobileTrackInfo({ track }: MobileTrackInfoProps) {
+export const MobileTrackInfo = memo(function MobileTrackInfo({ track }: MobileTrackInfoProps) {
   if (!track) {
     return (
       <div className="text-center space-y-1">
@@ -34,4 +35,4 @@ export function MobileTrackInfo({ track }: MobileTrackInfoProps) {
       )}
     </div>
   );
-}
+});

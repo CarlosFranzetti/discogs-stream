@@ -4,7 +4,7 @@ import {
   Shuffle, Trash2,
 } from 'lucide-react';
 import type { Track } from '@/types/track';
-import type { UserPlaylist } from '@/hooks/useUserPlaylists';
+import { undoRemoveMissing, undoRemoveOrMove, type UserPlaylist } from '@/hooks/useUserPlaylists';
 import type { ContextStart } from '@/hooks/usePlayer';
 import { formatRuntime } from '@/lib/facets';
 import { AddTracksPicker } from './AddTracksPicker';
@@ -47,8 +47,12 @@ interface PlaylistEditorProps {
   onAdd: (trackId: string) => void;
   onRemove: (trackId: string) => void;
   onDelete: () => void;
+  /** The playlist's current ids, read at call time (Undo must not trust a snapshot). */
+  readTrackIds?: () => string[];
   /** Show the panel's Undo bar. */
   showUndo: (message: string, undo: () => void) => void;
+  /** The library is still loading or expanding: missing tracks may yet appear. */
+  libraryLoading?: boolean;
 }
 
 interface RowProps {
@@ -248,7 +252,8 @@ const EditorRow = memo(function EditorRow({
 
 export function PlaylistEditor({
   playlist, tracks, library, isActive, currentTrackId, isTight,
-  onBack, onPlay, onRename, onMove, onSetTracks, onAdd, onRemove, onDelete, showUndo,
+  onBack, onPlay, onRename, onMove, onSetTracks, onAdd, onRemove, onDelete, readTrackIds, showUndo,
+  libraryLoading = false,
 }: PlaylistEditorProps) {
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -265,8 +270,12 @@ export function PlaylistEditor({
 
   // Latest values for handlers that must stay referentially stable (rows are
   // memoized; a 500-track playlist should not re-render on every pointermove).
-  const live = useRef({ tracks, trackIds: playlist.trackIds, rowHeight });
-  live.current = { tracks, trackIds: playlist.trackIds, rowHeight };
+  const live = useRef({ tracks, trackIds: playlist.trackIds, rowHeight, readTrackIds });
+  live.current = { tracks, trackIds: playlist.trackIds, rowHeight, readTrackIds };
+  const currentIds = useCallback(
+    () => live.current.readTrackIds?.() ?? live.current.trackIds,
+    [],
+  );
 
   useEffect(() => { setNameDraft(playlist.name); }, [playlist.name]);
 
@@ -295,15 +304,36 @@ export function PlaylistEditor({
     if (from === -1 || from === to) return;
     const without = list.filter((t) => t.id !== trackId);
     onMove(trackId, without[to]?.id ?? null);
-    showUndo(`Moved to position ${to + 1}`, () => onSetTracks(trackIds));
-  }, [onMove, onSetTracks, showUndo]);
+    showUndo(`Moved to position ${to + 1}`, () => {
+      // Undo only this move; edits made elsewhere since then stay.
+      const cur = currentIds();
+      const next = undoRemoveOrMove(cur, trackIds, trackId, 'move');
+      if (next !== cur) onSetTracks(next);
+    });
+  }, [onMove, onSetTracks, showUndo, currentIds]);
 
   const handleRemove = useCallback((track: Track) => {
     const { trackIds } = live.current;
     setMoveOpenId(null);
     onRemove(track.id);
-    showUndo(`Removed “${track.title}”`, () => onSetTracks(trackIds));
-  }, [onRemove, onSetTracks, showUndo]);
+    showUndo(`Removed “${track.title}”`, () => {
+      const cur = currentIds();
+      const next = undoRemoveOrMove(cur, trackIds, track.id, 'remove');
+      if (next !== cur) onSetTracks(next);
+    });
+  }, [onRemove, onSetTracks, showUndo, currentIds]);
+
+  const removeMissing = useCallback(() => {
+    const { tracks: list, trackIds } = live.current;
+    const have = new Set(list.map((t) => t.id));
+    const missing = trackIds.filter((id) => !have.has(id));
+    if (missing.length === 0) return;
+    onSetTracks(trackIds.filter((id) => have.has(id)));
+    showUndo(
+      `Removed ${missing.length} missing ${missing.length === 1 ? 'track' : 'tracks'}`,
+      () => onSetTracks(undoRemoveMissing(currentIds(), trackIds, missing)),
+    );
+  }, [onSetTracks, showUndo, currentIds]);
 
   const handleTap = useCallback((track: Track) => {
     onPlay({ startTrackId: track.id });
@@ -447,8 +477,21 @@ export function PlaylistEditor({
           {isActive && <span className="text-primary"> · playing</span>}
         </p>
         {unresolved > 0 && (
-          <p className="text-[10px] text-muted-foreground/70 pt-0.5">
-            {unresolved} more {unresolved === 1 ? 'is' : 'are'} not in the loaded library and will reappear when {unresolved === 1 ? 'it is' : 'they are'}.
+          <p className="flex items-center gap-2 text-[10px] text-muted-foreground/70 pt-0.5">
+            <span className="min-w-0">
+              {unresolved} {unresolved === 1 ? 'track is' : 'tracks are'} not in the library right now.
+            </span>
+            {libraryLoading || library.length === 0 ? (
+              <span className="shrink-0">The library is still loading.</span>
+            ) : (
+              <button
+                type="button"
+                onClick={removeMissing}
+                className="shrink-0 h-8 px-2 -my-2 text-[11px] font-medium text-primary underline underline-offset-2"
+              >
+                Remove missing
+              </button>
+            )}
           </p>
         )}
       </div>

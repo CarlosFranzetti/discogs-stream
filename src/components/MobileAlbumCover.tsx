@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Track } from '@/types/track';
 import { useSettings } from '@/hooks/useSettings';
 
@@ -47,7 +47,7 @@ function useVinylDust(seed: string): DustParticle[] {
   }, [seed]);
 }
 
-export function MobileAlbumCover({ track, isPlaying, onClick }: MobileAlbumCoverProps) {
+export const MobileAlbumCover = memo(function MobileAlbumCover({ track, isPlaying, onClick }: MobileAlbumCoverProps) {
   const { settings } = useSettings();
   const dustParticles = useVinylDust(track?.id || 'default');
 
@@ -139,4 +139,4 @@ export function MobileAlbumCover({ track, isPlaying, onClick }: MobileAlbumCover
       </div>
     </div>
   );
-}
+});

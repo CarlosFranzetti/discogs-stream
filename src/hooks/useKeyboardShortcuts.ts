@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 interface KeyboardShortcutsProps {
   onTogglePlay: () => void;
@@ -14,19 +14,12 @@ interface KeyboardShortcutsProps {
   onSkipPrevRelease?: () => void;
 }
 
-export function useKeyboardShortcuts({
-  onTogglePlay,
-  onSkipPrev,
-  onSkipNext,
-  onTogglePlaylist,
-  onToggleShuffle,
-  onToggleOptions,
-  onVolumeUp,
-  onVolumeDown,
-  onToggleMute,
-  onSkipNextRelease,
-  onSkipPrevRelease,
-}: KeyboardShortcutsProps) {
+export function useKeyboardShortcuts(handlers: KeyboardShortcutsProps) {
+  // The listener is registered once and calls the latest handlers through
+  // this ref, so a re-render of the caller never re-subscribes it.
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -35,61 +28,57 @@ export function useKeyboardShortcuts({
       switch (e.key) {
         case ' ':
           e.preventDefault();
-          onTogglePlay();
+          handlersRef.current.onTogglePlay();
           break;
         case 'ArrowLeft':
           e.preventDefault();
-          onSkipPrev();
+          handlersRef.current.onSkipPrev();
           break;
         case 'ArrowRight':
           e.preventDefault();
-          onSkipNext();
+          handlersRef.current.onSkipNext();
           break;
         case 'ArrowUp':
           e.preventDefault();
-          onSkipNextRelease?.();
+          handlersRef.current.onSkipNextRelease?.();
           break;
         case 'ArrowDown':
           e.preventDefault();
-          onSkipPrevRelease?.();
+          handlersRef.current.onSkipPrevRelease?.();
           break;
         case '+':
         case '=':
           e.preventDefault();
-          onVolumeUp?.();
+          handlersRef.current.onVolumeUp?.();
           break;
         case '-':
           e.preventDefault();
-          onVolumeDown?.();
+          handlersRef.current.onVolumeDown?.();
           break;
         case 'm':
         case 'M':
           e.preventDefault();
-          onToggleMute?.();
+          handlersRef.current.onToggleMute?.();
           break;
         case 'p':
         case 'P':
           e.preventDefault();
-          onTogglePlaylist?.();
+          handlersRef.current.onTogglePlaylist?.();
           break;
         case 's':
         case 'S':
           e.preventDefault();
-          onToggleShuffle?.();
+          handlersRef.current.onToggleShuffle?.();
           break;
         case 'o':
         case 'O':
           e.preventDefault();
-          onToggleOptions?.();
+          handlersRef.current.onToggleOptions?.();
           break;
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    onTogglePlay, onSkipPrev, onSkipNext, onTogglePlaylist,
-    onToggleShuffle, onToggleOptions, onVolumeUp, onVolumeDown,
-    onToggleMute, onSkipNextRelease, onSkipPrevRelease,
-  ]);
+  }, []);
 }

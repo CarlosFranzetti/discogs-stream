@@ -54,6 +54,67 @@ export async function mintSession(username: string, ttlSeconds = 60 * 60 * 24 * 
   return `${payload}.${sig}`;
 }
 
+// Constant-time string comparison (lengths are compared first; the loop never
+// exits early on a mismatching byte).
+function timingSafeEqual(a: string, b: string): boolean {
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) diff |= ab[i] ^ bb[i];
+  return diff === 0;
+}
+
+// The OAuth callback must return to one of the app's own origins, on `/`, with
+// exactly the `discogs_callback=true` query and no fragment or credentials.
+// Origins are matched exactly (no patterns). Further exact origins, such as a
+// preview deployment or another local port, can be listed comma-separated in
+// the DISCOGS_CALLBACK_ORIGINS function secret.
+const CALLBACK_ORIGINS = new Set([
+  'https://discogs-stream.vercel.app',
+  'http://localhost:8080',
+  'http://127.0.0.1:8080',
+  ...(Deno.env.get('DISCOGS_CALLBACK_ORIGINS') || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter((o) => /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/.test(o)),
+]);
+
+// Returns the callback in canonical form (rebuilt from the parsed origin), or
+// null when it is not one of ours. The canonical form is what is sent on, so
+// the value that was checked and the value that is used cannot differ.
+function canonicalCallbackUrl(value: string): string | null {
+  try {
+    const u = new URL(value);
+    if (u.username || u.password || u.hash) return null;
+    if (u.pathname !== '/' || u.search !== '?discogs_callback=true') return null;
+    if (!CALLBACK_ORIGINS.has(u.origin)) return null;
+    return `${u.origin}/?discogs_callback=true`;
+  } catch {
+    return null;
+  }
+}
+
+// Stable, client-safe error: `code` is returned to the caller, details are logged.
+class AuthFailure extends Error {
+  constructor(public code: string, public status = 502) {
+    super(code);
+  }
+}
+
+async function upstreamFailure(step: string, response: Response): Promise<AuthFailure> {
+  await response.body?.cancel().catch(() => {});
+  console.error(`Discogs auth upstream failure: ${step} status=${response.status}`);
+  return new AuthFailure('upstream_error', 502);
+}
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
 // ---------- Routes ----------
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -65,7 +126,10 @@ serve(async (req) => {
     const action = url.searchParams.get('action');
 
     if (action === 'request_token') {
-      const callbackUrl = url.searchParams.get('callback_url') || '';
+      const callbackUrl = canonicalCallbackUrl(url.searchParams.get('callback_url') || '');
+      if (!callbackUrl) {
+        return jsonResponse({ error: 'invalid_callback_url' }, 400);
+      }
       const requestTokenUrl = 'https://api.discogs.com/oauth/request_token';
       const oauthHeader = generateOAuthHeader('POST', requestTokenUrl, {}, '', '');
 
@@ -79,9 +143,7 @@ serve(async (req) => {
         body: `oauth_callback=${encodeURIComponent(callbackUrl)}`,
       });
 
-      if (!response.ok) {
-        throw new Error(`Failed to get request token: ${await response.text()}`);
-      }
+      if (!response.ok) throw await upstreamFailure('request_token', response);
 
       const params = new URLSearchParams(await response.text());
       const oauth_token = params.get('oauth_token');
@@ -90,15 +152,23 @@ serve(async (req) => {
       return new Response(JSON.stringify({
         oauth_token,
         oauth_token_secret,
-        authorize_url: `https://discogs.com/oauth/authorize?oauth_token=${oauth_token}`,
+        authorize_url: `https://discogs.com/oauth/authorize?oauth_token=${encodeURIComponent(oauth_token || '')}`,
       }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
     if (action === 'access_token') {
       // Exchange verifier for access token, fetch identity, persist tokens, mint session.
-      const oauth_token = url.searchParams.get('oauth_token') || '';
-      const oauth_token_secret = url.searchParams.get('oauth_token_secret') || '';
-      const oauth_verifier = url.searchParams.get('oauth_verifier') || '';
+      // Values are read from the JSON body first; the query string is still
+      // accepted for older clients.
+      const reqBody = await req.json().catch(() => ({} as Record<string, unknown>));
+      const pick = (key: string): string => {
+        const fromBody = reqBody?.[key];
+        if (typeof fromBody === 'string' && fromBody) return fromBody;
+        return url.searchParams.get(key) || '';
+      };
+      const oauth_token = pick('oauth_token');
+      const oauth_token_secret = pick('oauth_token_secret');
+      const oauth_verifier = pick('oauth_verifier');
 
       const accessTokenUrl = 'https://api.discogs.com/oauth/access_token';
       const oauthHeader = generateOAuthHeader('POST', accessTokenUrl, { oauth_verifier }, oauth_token, oauth_token_secret);
@@ -113,9 +183,7 @@ serve(async (req) => {
         body: `oauth_verifier=${encodeURIComponent(oauth_verifier)}`,
       });
 
-      if (!response.ok) {
-        throw new Error(`Failed to get access token: ${await response.text()}`);
-      }
+      if (!response.ok) throw await upstreamFailure('access_token', response);
 
       const params = new URLSearchParams(await response.text());
       const access_token = params.get('oauth_token') || '';
@@ -126,12 +194,13 @@ serve(async (req) => {
       const idResp = await fetch('https://api.discogs.com/oauth/identity', {
         headers: { 'Authorization': idHeader, 'User-Agent': 'DiscogsRadio/1.0' },
       });
-      if (!idResp.ok) {
-        throw new Error(`Failed to fetch identity: ${await idResp.text()}`);
-      }
+      if (!idResp.ok) throw await upstreamFailure('identity', idResp);
       const identity = await idResp.json();
       const username: string = identity.username;
-      if (!username) throw new Error('No username from Discogs identity');
+      if (!username) {
+        console.error('Discogs auth: identity response had no username');
+        throw new AuthFailure('upstream_error', 502);
+      }
 
       // Persist tokens server-side (D-01, D-04).
       const { error: dbErr } = await supabase
@@ -143,8 +212,8 @@ serve(async (req) => {
           updated_at: new Date().toISOString(),
         }, { onConflict: 'username' });
       if (dbErr) {
-        console.error('user_tokens upsert error:', dbErr);
-        throw new Error('Failed to persist tokens');
+        console.error('user_tokens upsert error:', dbErr.code);
+        throw new AuthFailure('persist_failed', 500);
       }
 
       const session = await mintSession(username);
@@ -176,12 +245,11 @@ serve(async (req) => {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (error) {
-    console.error('Discogs auth error:', error);
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    return new Response(JSON.stringify({ error: errorMessage }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    if (error instanceof AuthFailure) {
+      return jsonResponse({ error: error.code }, error.status);
+    }
+    console.error('Discogs auth error:', error instanceof Error ? error.name : 'unknown');
+    return jsonResponse({ error: 'server_error' }, 500);
   }
 });
 
@@ -190,7 +258,7 @@ async function verifySession(session: string): Promise<{ username: string } | nu
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;
   const expected = await hmacSign(payload);
-  if (expected !== sig) return null;
+  if (!timingSafeEqual(expected, sig)) return null;
   try {
     const decoded = JSON.parse(dec.decode(b64urlDecode(payload)));
     if (typeof decoded?.u !== 'string') return null;
