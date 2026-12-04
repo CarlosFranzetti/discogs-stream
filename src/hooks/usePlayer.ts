@@ -2,18 +2,23 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { Track } from '@/types/track';
 import { mockTracks, shuffleTracks } from '@/data/mockTracks';
 
-function sortSequential(tracks: Track[]): Track[] {
+// One collator for the whole sort: `localeCompare` builds one per call, which
+// is most of the cost of sorting a large library. Same ordering.
+const textCollator = new Intl.Collator();
+const positionCollator = new Intl.Collator(undefined, { numeric: true });
+
+export function sortSequential(tracks: Track[]): Track[] {
   return [...tracks].sort((a, b) => {
-    const artistCmp = a.artist.localeCompare(b.artist);
+    const artistCmp = textCollator.compare(a.artist, b.artist);
     if (artistCmp !== 0) return artistCmp;
-    const albumCmp = (a.album || '').localeCompare(b.album || '');
+    const albumCmp = textCollator.compare(a.album || '', b.album || '');
     if (albumCmp !== 0) return albumCmp;
     const yearCmp = (a.year || 0) - (b.year || 0);
     if (yearCmp !== 0) return yearCmp;
     const posA = a.discogsTrackPosition || '';
     const posB = b.discogsTrackPosition || '';
-    if (posA && posB) return posA.localeCompare(posB, undefined, { numeric: true });
-    return a.title.localeCompare(b.title);
+    if (posA && posB) return positionCollator.compare(posA, posB);
+    return textCollator.compare(a.title, b.title);
   });
 }
 
@@ -34,6 +39,9 @@ export interface ContextStart {
   /** Start on this track instead of the first one. */
   startTrackId?: string;
 }
+
+/** How long after a seek the iframe may still report the old position. */
+const SEEK_SETTLE_MS = 600;
 
 export function usePlayer(
   initialTracks?: Track[],
@@ -101,6 +109,21 @@ export function usePlayer(
   }
 
   const currentTrack = playlist[currentIndex];
+
+  // Latest values for callbacks and the library merge, so transport callbacks
+  // keep one identity and never act on a stale length, time or play state.
+  const playlistLengthRef = useRef(playlist.length);
+  playlistLengthRef.current = playlist.length;
+  const currentTrackIdRef = useRef<string | undefined>(currentTrack?.id);
+  currentTrackIdRef.current = currentTrack?.id;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
+  const durationRef = useRef(0);
+  durationRef.current = playerDuration;
+  const seekResumeTimerRef = useRef<number | null>(null);
+  const lastSeekRef = useRef<{ time: number; at: number } | null>(null);
 
   // Helper to filter disliked tracks
   const filterDisliked = useCallback((tracks: Track[]) => {
@@ -189,7 +212,17 @@ export function usePlayer(
       const newTracks = filtered.filter(t => !prevIds.has(t.id));
 
       const filteredIds = new Set(filtered.map(t => t.id));
-      const cleanedPlaylist = updatedPlaylist.filter(t => filteredIds.has(t.id));
+      // A track that is playing is never pulled out from under the listener
+      // by a library change (a release placeholder replaced by its tracks, a
+      // source switched off, a sync). It stays in the queue until playback
+      // moves on; the next library update then drops it. A dislike removes
+      // it on purpose, so a disliked track is not kept.
+      const playingId = isPlayingRef.current ? currentTrackIdRef.current : undefined;
+      const pinnedId =
+        playingId && !filteredIds.has(playingId) && !dislikedTracks?.some((t) => t.id === playingId)
+          ? playingId
+          : undefined;
+      const cleanedPlaylist = updatedPlaylist.filter(t => filteredIds.has(t.id) || t.id === pinnedId);
 
       if (newTracks.length === 0) {
         const removedCount = prev.length - cleanedPlaylist.length;
@@ -200,7 +233,8 @@ export function usePlayer(
       if (isShuffle) {
         return [...cleanedPlaylist, ...shuffleTracks(newTracks)];
       } else {
-        return sortSequential(filtered);
+        const pinned = pinnedId ? prev.find((t) => t.id === pinnedId) : undefined;
+        return sortSequential(pinned ? [...filtered, pinned] : filtered);
       }
     });
   }, [initialTracks, dislikedTracks, isShuffle, filterDisliked, isUsingMockData, orderedContextKey, isOrdered]);
@@ -286,7 +320,12 @@ export function usePlayer(
   const updateTime = useCallback(() => {
     if (playerRef.current && typeof playerRef.current.getCurrentTime === 'function') {
       const time = playerRef.current.getCurrentTime();
-      setCurrentTime(time);
+      // Right after a seek the iframe can still report the old position;
+      // showing it would make the playhead jump back for a moment.
+      const pending = lastSeekRef.current;
+      const stale =
+        pending && Date.now() - pending.at < SEEK_SETTLE_MS && Math.abs(time - pending.time) > 1.5;
+      if (!stale) setCurrentTime(time);
       if (typeof playerRef.current.getDuration === 'function') {
         const dur = playerRef.current.getDuration();
         if (dur > 0) setPlayerDuration(dur);
@@ -305,13 +344,17 @@ export function usePlayer(
     };
   }, [isPlaying, updateTime]);
 
+  // Player methods do not exist until the iframe reports ready, so every
+  // call checks for the method first.
   const play = useCallback(() => {
-    playerRef.current?.playVideo();
+    const yt = playerRef.current;
+    if (yt && typeof yt.playVideo === 'function') yt.playVideo();
     setIsPlaying(true);
   }, []);
 
   const pause = useCallback(() => {
-    playerRef.current?.pauseVideo();
+    const yt = playerRef.current;
+    if (yt && typeof yt.pauseVideo === 'function') yt.pauseVideo();
     setIsPlaying(false);
   }, []);
 
@@ -324,28 +367,30 @@ export function usePlayer(
   }, [isPlaying, play, pause]);
 
   const skipNext = useCallback(() => {
-    if (playlist.length === 0) return;
+    const length = playlistLengthRef.current;
+    if (length === 0) return;
     setCurrentTime(0);
-    setCurrentIndex((prev) => (prev + 1) % playlist.length);
+    setCurrentIndex((prev) => (prev + 1) % length);
     setTimeout(() => {
       if (playerRef.current && typeof playerRef.current.playVideo === 'function') {
         playerRef.current.playVideo();
       }
       setIsPlaying(true);
     }, 100);
-  }, [playlist.length]);
+  }, []);
 
   const skipPrev = useCallback(() => {
-    if (playlist.length === 0) return;
+    const length = playlistLengthRef.current;
+    if (length === 0) return;
     setCurrentTime(0);
-    setCurrentIndex((prev) => (prev - 1 + playlist.length) % playlist.length);
+    setCurrentIndex((prev) => (prev - 1 + length) % length);
     setTimeout(() => {
       if (playerRef.current && typeof playerRef.current.playVideo === 'function') {
         playerRef.current.playVideo();
       }
       setIsPlaying(true);
     }, 100);
-  }, [playlist.length]);
+  }, []);
 
   const skipNextRelease = useCallback(() => {
     if (playlist.length === 0) return;
@@ -357,7 +402,8 @@ export function usePlayer(
     setCurrentTime(0);
     setCurrentIndex(nextIdx);
     setTimeout(() => {
-      playerRef.current?.playVideo();
+      const yt = playerRef.current;
+      if (yt && typeof yt.playVideo === 'function') yt.playVideo();
       setIsPlaying(true);
     }, 100);
   }, [playlist, currentIndex]);
@@ -375,39 +421,71 @@ export function usePlayer(
     setCurrentTime(0);
     setCurrentIndex(firstOfPrev !== -1 ? firstOfPrev : i);
     setTimeout(() => {
-      playerRef.current?.playVideo();
+      const yt = playerRef.current;
+      if (yt && typeof yt.playVideo === 'function') yt.playVideo();
       setIsPlaying(true);
     }, 100);
   }, [playlist, currentIndex]);
 
+  // A seek keeps the transport state: a playing track keeps playing (the
+  // iframe can come out of a seek paused or buffering, so playback is asked
+  // for again), a paused track stays paused. Only the latest seek resumes.
   const seekTo = useCallback((time: number) => {
-    if (playerRef.current) {
-      playerRef.current.seekTo(time, true);
-      setCurrentTime(time);
-      // Resume playback after seek (works even during buffering state)
-      setTimeout(() => {
-        playerRef.current?.playVideo();
-        setIsPlaying(true);
-      }, 150);
+    const yt = playerRef.current;
+    if (!yt || typeof yt.seekTo !== 'function') return;
+    const wasPlaying = isPlayingRef.current;
+    yt.seekTo(time, true);
+    lastSeekRef.current = { time, at: Date.now() };
+    setCurrentTime(time);
+    if (seekResumeTimerRef.current) window.clearTimeout(seekResumeTimerRef.current);
+    seekResumeTimerRef.current = null;
+    if (!wasPlaying) return;
+    seekResumeTimerRef.current = window.setTimeout(() => {
+      seekResumeTimerRef.current = null;
+      const player = playerRef.current;
+      if (player && typeof player.playVideo === 'function') player.playVideo();
+      setIsPlaying(true);
+    }, 150);
+  }, []);
+
+  useEffect(() => () => {
+    if (seekResumeTimerRef.current) window.clearTimeout(seekResumeTimerRef.current);
+  }, []);
+
+  // Where the audio is now. For a moment after a seek the iframe still
+  // reports the old position, so the seek target is trusted during that
+  // window: repeated steps (a held scan button) then add up instead of
+  // starting from the same stale reading each time.
+  const livePosition = useCallback(() => {
+    const pending = lastSeekRef.current;
+    if (pending && Date.now() - pending.at < SEEK_SETTLE_MS) return pending.time;
+    const yt = playerRef.current;
+    if (yt && typeof yt.getCurrentTime === 'function') {
+      const t = yt.getCurrentTime();
+      if (Number.isFinite(t)) return t;
     }
+    return currentTimeRef.current;
   }, []);
 
   const skipForward = useCallback((seconds: number = 5) => {
-    const newTime = Math.min(currentTime + seconds, currentTrack?.duration || 0);
-    seekTo(newTime);
-  }, [currentTime, currentTrack, seekTo]);
+    const target = livePosition() + seconds;
+    // Clamp only to the length the player reports. The library's length for
+    // a track can be shorter than the video (or a placeholder), and clamping
+    // to that would turn a forward step into a jump backwards.
+    const limit = durationRef.current;
+    seekTo(limit > 0 ? Math.min(target, limit) : target);
+  }, [livePosition, seekTo]);
 
   const skipBackward = useCallback((seconds: number = 5) => {
-    const newTime = Math.max(currentTime - seconds, 0);
-    seekTo(newTime);
-  }, [currentTime, seekTo]);
+    seekTo(Math.max(livePosition() - seconds, 0));
+  }, [livePosition, seekTo]);
 
   const removeFromPlaylist = useCallback((trackId: string) => {
     setPlaylist((prev) => prev.filter((t) => t.id !== trackId));
   }, []);
 
   const selectTrack = useCallback((index: number) => {
-    if (index < 0 || index >= playlist.length) return;
+    if (index < 0 || index >= playlistLengthRef.current) return;
     setCurrentTime(0);
     setCurrentIndex(index);
     // Force playback to start immediately
@@ -417,7 +495,7 @@ export function usePlayer(
       }
       setIsPlaying(true);
     }, 100);
-  }, [playlist.length]);
+  }, []);
 
   const toggleVideo = useCallback(() => {
     setShowVideo((prev) => !prev);

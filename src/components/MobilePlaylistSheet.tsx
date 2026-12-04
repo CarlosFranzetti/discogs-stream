@@ -1,3 +1,4 @@
+import { useCallback, useRef, type ReactNode } from 'react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { PlaylistPanel, type PlaylistPanelProps } from './playlist/PlaylistPanel';
 
@@ -11,9 +12,20 @@ type MobilePlaylistSheetProps = Omit<PlaylistPanelProps, 'variant' | 'renderTitl
   onClose: () => void;
 };
 
+// Module-level so PlaylistPanel (memoised) never sees a new function from here.
+const renderSheetTitle = (children: ReactNode, className: string) => (
+  <SheetTitle className={className}>{children}</SheetTitle>
+);
+
 export function MobilePlaylistSheet({ isOpen, onClose, ...panel }: MobilePlaylistSheetProps) {
+  // Stable identity even when the parent passes a fresh onClose every render.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const handleClose = useCallback(() => { onCloseRef.current(); }, []);
+  const handleOpenChange = useCallback((open: boolean) => { if (!open) onCloseRef.current(); }, []);
+
   return (
-    <Sheet open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Sheet open={isOpen} onOpenChange={handleOpenChange}>
       <SheetContent
         side="right"
         className="w-[320px] sm:w-[380px] p-0 flex flex-col"
@@ -24,8 +36,8 @@ export function MobilePlaylistSheet({ isOpen, onClose, ...panel }: MobilePlaylis
           {...panel}
           variant="sheet"
           isOpen={isOpen}
-          onClose={onClose}
-          renderTitle={(children, className) => <SheetTitle className={className}>{children}</SheetTitle>}
+          onClose={handleClose}
+          renderTitle={renderSheetTitle}
         />
       </SheetContent>
     </Sheet>

@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Track } from '@/types/track';
 
+type SearchOptions = { force?: boolean; maxResults?: number };
+type SearchResult = { videoId: string; outcome: 'found' | 'none' | 'error' };
+
 interface UseBackgroundVerifierProps {
   tracks: Track[];
   currentTrack: Track | null;
   isPlaying: boolean;
-  searchForVideo: (track: Track, options?: { force?: boolean; maxResults?: number }) => Promise<string>;
+  searchForVideo: (track: Track, options?: SearchOptions) => Promise<string>;
+  /** When given, an `error` outcome leaves the track's status alone and is retried later. */
+  searchForVideoDetailed?: (track: Track, options?: SearchOptions) => Promise<SearchResult>;
   resolveMediaForTrack?: (track: Track) => Promise<{
     provider: 'youtube' | 'bandcamp' | null;
     youtubeId?: string;
@@ -14,97 +19,134 @@ interface UseBackgroundVerifierProps {
     coverUrl?: string;
     coverUrls?: string[];
   }>;
+  /** Legacy whole-track write. Not used when `patchTrack` is given. */
   updateTrack: (track: Track) => void;
+  /** Reports only the fields the verifier determined. */
+  patchTrack?: (trackId: string, patch: Partial<Track>) => void;
 }
+
+/** Tracks the verifier could not resolve are tried at most this often per session. */
+const MAX_ATTEMPTS = 3;
+/** Wait after attempt n (1-based) before attempt n+1. */
+const RETRY_DELAYS_MS = [60_000, 300_000, 1_200_000];
+const POLL_MS = 3000;
+const POST_PROCESS_MS = 500;
+
+interface RetryState {
+  attempts: number;
+  nextTryAt: number;
+  lastOutcome: 'none' | 'error';
+}
+
+const isPlaceholderCover = (url?: string) => !url || url.includes('placeholder');
+const needsWork = (t: Track) => !t.youtubeId || isPlaceholderCover(t.coverUrl);
 
 export function useBackgroundVerifier({
   tracks,
   currentTrack,
   isPlaying: _isPlaying,
   searchForVideo,
+  searchForVideoDetailed,
   resolveMediaForTrack,
   updateTrack,
+  patchTrack,
 }: UseBackgroundVerifierProps) {
   const [isVerifying, setIsVerifying] = useState(false);
   const [progress, setProgress] = useState({ verified: 0, total: 0 });
   const verifiedIds = useRef<Set<string>>(new Set());
+  const retryState = useRef<Map<string, RetryState>>(new Map());
   const processingRef = useRef(false);
   const processNextRef = useRef<(() => Promise<void>) | null>(null);
 
-  // Queue management:
-  // Priority 1: Current Track
-  // Priority 2: Next 3 Tracks
-  // Priority 3: Pending tracks (not yet resolved)
-  // Priority 4: non_working tracks (retry transient failures)
-  const getNextTrackToVerify = useCallback(() => {
-    if (tracks.length === 0) return null;
-
-    // 1. Current Track (if not verified)
-    if (currentTrack && !verifiedIds.current.has(currentTrack.id)) {
-      if (!currentTrack.youtubeId || !currentTrack.coverUrl || currentTrack.coverUrl.includes('placeholder')) {
-        return currentTrack;
-      }
-      verifiedIds.current.add(currentTrack.id);
-    }
-
-    const currentIndex = currentTrack ? tracks.findIndex(t => t.id === currentTrack.id) : 0;
-
-    // 2. Next 3 Tracks
-    for (let i = 1; i <= 3; i++) {
-      const nextIndex = (currentIndex + i) % tracks.length;
-      const track = tracks[nextIndex];
-      if (track && !verifiedIds.current.has(track.id)) {
-        if (!track.youtubeId || !track.coverUrl || track.coverUrl.includes('placeholder')) {
-          return track;
-        }
-        verifiedIds.current.add(track.id);
-      }
-    }
-
-    // 3. Scan list for pending tracks (skip non_working for now)
-    for (let i = 0; i < tracks.length; i++) {
-      const idx = (currentIndex + 4 + i) % tracks.length;
-      const track = tracks[idx];
-      if (track && !verifiedIds.current.has(track.id) && track.workingStatus !== 'non_working') {
-        if (!track.youtubeId || !track.coverUrl || track.coverUrl.includes('placeholder')) {
-          return track;
-        }
-        verifiedIds.current.add(track.id);
-      }
-    }
-
-    // 4. Retry non_working tracks (cleared from verifiedIds at cycle end)
-    for (let i = 0; i < tracks.length; i++) {
-      const idx = (currentIndex + 4 + i) % tracks.length;
-      const track = tracks[idx];
-      if (track && !verifiedIds.current.has(track.id) && track.workingStatus === 'non_working') {
-        return track;
-      }
-    }
-
-    return null;
-  }, [tracks, currentTrack]);
+  // Everything the loop reads comes through refs, so the timers below live for
+  // the whole mount instead of being rebuilt whenever `tracks` changes identity.
+  const tracksRef = useRef(tracks);
+  const currentRef = useRef(currentTrack);
+  const fnsRef = useRef({ searchForVideo, searchForVideoDetailed, resolveMediaForTrack, updateTrack, patchTrack });
+  tracksRef.current = tracks;
+  currentRef.current = currentTrack;
+  fnsRef.current = { searchForVideo, searchForVideoDetailed, resolveMediaForTrack, updateTrack, patchTrack };
 
   useEffect(() => {
-    setProgress(prev => ({ ...prev, total: tracks.length }));
+    setProgress(prev => (prev.total === tracks.length ? prev : { ...prev, total: tracks.length }));
+  }, [tracks.length]);
 
-    // This effect re-runs whenever `tracks` changes reference (i.e. after nearly every
-    // resolved track). Orphaned processNext closures must stop self-rescheduling, or
-    // each effect generation leaks an immortal setTimeout chain.
+  useEffect(() => {
     let disposed = false;
     let selfTimeoutId: ReturnType<typeof setTimeout> | undefined;
+
+    // Queue:
+    // 1. current track (only while it has no video; otherwise the player owns it)
+    // 2. next 3 tracks
+    // 3. pending tracks
+    // 4. non_working tracks (retry transient failures, with backoff)
+    const getNext = (): Track | null => {
+      const list = tracksRef.current;
+      if (list.length === 0) return null;
+      const current = currentRef.current;
+      const now = Date.now();
+
+      const eligible = (track: Track | undefined): track is Track => {
+        if (!track || verifiedIds.current.has(track.id)) return false;
+        if (!needsWork(track) || (current && track.id === current.id && track.youtubeId)) {
+          if (!needsWork(track)) verifiedIds.current.add(track.id);
+          return false;
+        }
+        const st = retryState.current.get(track.id);
+        if (st && (st.attempts >= MAX_ATTEMPTS || now < st.nextTryAt)) return false;
+        return true;
+      };
+
+      const latestCurrent = current ? list.find(t => t.id === current.id) ?? current : null;
+      if (latestCurrent && eligible(latestCurrent)) return latestCurrent;
+
+      const currentIndex = current ? Math.max(0, list.findIndex(t => t.id === current.id)) : 0;
+
+      for (let i = 1; i <= 3; i++) {
+        const track = list[(currentIndex + i) % list.length];
+        if (eligible(track)) return track;
+      }
+
+      for (let i = 0; i < list.length; i++) {
+        const track = list[(currentIndex + 4 + i) % list.length];
+        if (track && track.workingStatus !== 'non_working' && eligible(track)) return track;
+      }
+
+      for (let i = 0; i < list.length; i++) {
+        const track = list[(currentIndex + 4 + i) % list.length];
+        if (track && track.workingStatus === 'non_working' && eligible(track)) return track;
+      }
+
+      return null;
+    };
+
+    const recordMiss = (id: string, outcome: 'none' | 'error') => {
+      const attempts = (retryState.current.get(id)?.attempts ?? 0) + 1;
+      retryState.current.set(id, {
+        attempts,
+        nextTryAt: Date.now() + RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length) - 1],
+        lastOutcome: outcome,
+      });
+    };
+
+    const writePatch = (id: string, patch: Partial<Track>) => {
+      if (Object.keys(patch).length === 0) return;
+      const { patchTrack: patchFn, updateTrack: updateFn } = fnsRef.current;
+      if (patchFn) {
+        patchFn(id, patch);
+        return;
+      }
+      // Legacy whole-track write: merge onto the newest copy, not a pre-await snapshot.
+      const latest = tracksRef.current.find(t => t.id === id);
+      if (latest) updateFn({ ...latest, ...patch });
+    };
 
     const processNext = async () => {
       if (disposed || processingRef.current) return;
 
-      const track = getNextTrackToVerify();
+      const track = getNext();
       if (!track) {
         setIsVerifying(false);
-        // Clear non_working tracks from verifiedIds so they get retried next cycle
-        const nonWorkingIds = new Set(
-          tracks.filter(t => t.workingStatus === 'non_working').map(t => t.id)
-        );
-        nonWorkingIds.forEach(id => verifiedIds.current.delete(id));
         return;
       }
 
@@ -112,91 +154,95 @@ export function useBackgroundVerifier({
       processingRef.current = true;
 
       try {
-        const updatedTrack = { ...track };
-        let changed = false;
-        let videoId = updatedTrack.youtubeId || '';
+        const { resolveMediaForTrack: resolveMedia, searchForVideo: search, searchForVideoDetailed: searchDetailed } = fnsRef.current;
+        const patch: Partial<Track> = {};
+        let videoId = track.youtubeId || '';
+        let outcome: SearchResult['outcome'] = videoId ? 'found' : 'none';
+        let failed = false;
 
-        // 1. Try cheap resolution first (Discogs metadata / DB Cache)
-        if (resolveMediaForTrack) {
-          const media = await resolveMediaForTrack(track);
-          if (media.provider === 'youtube' && media.youtubeId) {
-            videoId = media.youtubeId;
-            if (media.youtubeCandidates?.length) {
-              updatedTrack.youtubeCandidates = media.youtubeCandidates;
-              changed = true;
+        // 1. Cheap resolution first (Discogs metadata / DB cache)
+        if (resolveMedia) {
+          try {
+            const media = await resolveMedia(track);
+            if (media.provider === 'youtube' && media.youtubeId && !videoId) {
+              videoId = media.youtubeId;
             }
-          }
-
-          if (media.coverUrl && (!updatedTrack.coverUrl || updatedTrack.coverUrl === '/placeholder.svg' || updatedTrack.coverUrl.includes('placeholder'))) {
-            updatedTrack.coverUrl = media.coverUrl;
-            changed = true;
-          }
-          if (media.coverUrls?.length) {
-            updatedTrack.coverUrls = media.coverUrls;
-            changed = true;
+            if (media.provider === 'youtube' && media.youtubeCandidates?.length) {
+              patch.youtubeCandidates = media.youtubeCandidates;
+            }
+            if (media.coverUrl && isPlaceholderCover(track.coverUrl)) patch.coverUrl = media.coverUrl;
+            if (media.coverUrls?.length) patch.coverUrls = media.coverUrls;
+          } catch {
+            failed = true;
           }
         }
 
-        // 2. Fallback to YouTube search chain: yt-dlp → Invidious → Official API
-        // No quota guard here — the edge function handles quota internally and
-        // always tries yt-dlp and Invidious first regardless of API quota status.
-        // Force=true for non_working tracks so the in-memory unavailableCache is bypassed.
-        if (!videoId) {
-          const isNonWorking = track.workingStatus === 'non_working';
-          videoId = await searchForVideo(track, {
-            force: isNonWorking,
-            maxResults: isNonWorking ? 8 : 5,
-          });
-        }
-
-        if (videoId) {
-          if (updatedTrack.youtubeId !== videoId) {
-            updatedTrack.youtubeId = videoId;
-            changed = true;
+        // 2. Search chain. Forced (cache-bypassing) only when the previous
+        // attempt for this track came back "none"; the first look never forces.
+        if (!videoId && !failed) {
+          const force = retryState.current.get(track.id)?.lastOutcome === 'none';
+          const options = { force, maxResults: force ? 8 : 5 };
+          try {
+            if (searchDetailed) {
+              const res = await searchDetailed(track, options);
+              videoId = res.videoId;
+              outcome = res.videoId ? 'found' : res.outcome;
+            } else {
+              videoId = await search(track, options);
+              outcome = videoId ? 'found' : 'none';
+            }
+          } catch {
+            outcome = 'error';
           }
-          if (updatedTrack.workingStatus !== 'working') {
-            updatedTrack.workingStatus = 'working';
-            changed = true;
+        }
+
+        // Decide against the newest copy of the track: the player may have
+        // resolved it while we were waiting.
+        const latest = tracksRef.current.find(t => t.id === track.id);
+        if (latest) {
+          if (videoId) {
+            if (!latest.youtubeId) patch.youtubeId = videoId;
+            if ((!latest.youtubeId || latest.youtubeId === videoId) && latest.workingStatus !== 'working') {
+              patch.workingStatus = 'working';
+            }
+          } else if (outcome === 'none' && !failed && !latest.youtubeId && latest.workingStatus !== 'non_working') {
+            patch.workingStatus = 'non_working';
           }
-        } else if (updatedTrack.workingStatus !== 'non_working') {
-          updatedTrack.workingStatus = 'non_working';
-          changed = true;
+          if (latest.coverUrl && !isPlaceholderCover(latest.coverUrl)) delete patch.coverUrl;
+          writePatch(track.id, patch);
         }
 
-        if (changed) {
-          updateTrack(updatedTrack);
+        if (videoId || (latest && latest.youtubeId)) {
+          verifiedIds.current.add(track.id);
+          retryState.current.delete(track.id);
+        } else {
+          recordMiss(track.id, failed || outcome === 'error' ? 'error' : 'none');
         }
-
-        verifiedIds.current.add(track.id);
         setProgress(prev => ({ ...prev, verified: prev.verified + 1 }));
-
       } catch {
-        // silently continue on resolution errors
+        recordMiss(track.id, 'error');
       } finally {
         processingRef.current = false;
-        // Reduced delay — slow searches self-throttle via their own timeouts
         if (!disposed) {
-          selfTimeoutId = setTimeout(processNext, 500);
+          if (selfTimeoutId) clearTimeout(selfTimeoutId);
+          selfTimeoutId = setTimeout(processNext, POST_PROCESS_MS);
         }
       }
     };
 
-    // Store in ref so triggerImmediate can call it
     processNextRef.current = processNext;
 
-    // Polling interval — processNext also self-schedules via setTimeout
     const intervalId = setInterval(() => {
-      if (!processingRef.current) {
-        processNext();
-      }
-    }, 3000);
+      if (!processingRef.current) processNext();
+    }, POLL_MS);
 
     return () => {
       disposed = true;
+      processNextRef.current = null;
       clearInterval(intervalId);
       if (selfTimeoutId) clearTimeout(selfTimeoutId);
     };
-  }, [tracks, getNextTrackToVerify, searchForVideo, resolveMediaForTrack, updateTrack]);
+  }, []);
 
   // Allows callers to force immediate processing (e.g. right after a CSV import)
   const triggerImmediate = useCallback(() => {

@@ -15,6 +15,9 @@ interface DirectAudioPlayerProps {
   initialSeek?: number;
 }
 
+/** A pause or load racing a play() rejects with AbortError; that is not a stream failure. */
+const isAbortError = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
+
 export interface DirectAudioPlayerRef {
   play: () => void;
   pause: () => void;
@@ -31,7 +34,7 @@ export const DirectAudioPlayer = React.forwardRef<DirectAudioPlayerRef, DirectAu
 
     React.useImperativeHandle(ref, () => ({
       play: () => {
-        audioRef.current?.play().catch(() => { onError?.(); });
+        audioRef.current?.play().catch((e) => { if (!isAbortError(e)) onError?.(); });
       },
       pause: () => {
         audioRef.current?.pause();
@@ -69,7 +72,7 @@ export const DirectAudioPlayer = React.forwardRef<DirectAudioPlayerRef, DirectAu
       };
       audio.addEventListener('loadedmetadata', applyInitialSeek, { once: true });
       if (isPlaying) {
-        audio.play().catch(() => { onError?.(); });
+        audio.play().catch((e) => { if (!isAbortError(e)) onError?.(); });
       }
       return () => audio.removeEventListener('loadedmetadata', applyInitialSeek);
     }, [audioUrl]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -78,7 +81,7 @@ export const DirectAudioPlayer = React.forwardRef<DirectAudioPlayerRef, DirectAu
       if (!audioRef.current) return;
       const audio = audioRef.current;
       if (isPlaying && audio.paused) {
-        audio.play().catch(() => { onError?.(); });
+        audio.play().catch((e) => { if (!isAbortError(e)) onError?.(); });
       } else if (!isPlaying && !audio.paused) {
         audio.pause();
       }

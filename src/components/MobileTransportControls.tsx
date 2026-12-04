@@ -1,4 +1,4 @@
-import { useRef, useCallback, useState } from 'react';
+import { memo, useRef, useCallback, useEffect, useState } from 'react';
 import { Play, Pause, SkipBack, SkipForward, Rewind, FastForward, ThumbsUp, ThumbsDown, Shuffle, Volume2 } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 
@@ -19,7 +19,7 @@ interface MobileTransportControlsProps {
   onVolumeChange?: (value: number[]) => void;
 }
 
-export function MobileTransportControls({
+export const MobileTransportControls = memo(function MobileTransportControls({
   isPlaying,
   isLiked,
   isDisliked,
@@ -35,42 +35,44 @@ export function MobileTransportControls({
   onToggleShuffle,
   onVolumeChange,
 }: MobileTransportControlsProps) {
-  const holdTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const holdIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const holdTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [isHoldingRewind, setIsHoldingRewind] = useState(false);
   const [isHoldingForward, setIsHoldingForward] = useState(false);
 
-  const handleRewindStart = useCallback(() => {
-    onSkipBackward(5);
-    holdTimeoutRef.current = setTimeout(() => {
-      setIsHoldingRewind(true);
-      holdIntervalRef.current = setInterval(() => {
-        onSkipBackward(1);
-      }, 100);
-    }, 300);
-  }, [onSkipBackward]);
+  // The scan interval outlives renders, so it calls the newest props through
+  // a ref. Each tick is a relative step; it never carries a captured position.
+  const skipRef = useRef({ onSkipBackward, onSkipForward });
+  skipRef.current = { onSkipBackward, onSkipForward };
 
-  const handleRewindEnd = useCallback(() => {
+  const stopHold = useCallback(() => {
     if (holdTimeoutRef.current) clearTimeout(holdTimeoutRef.current);
     if (holdIntervalRef.current) clearInterval(holdIntervalRef.current);
+    holdTimeoutRef.current = null;
+    holdIntervalRef.current = null;
     setIsHoldingRewind(false);
-  }, []);
-
-  const handleForwardStart = useCallback(() => {
-    onSkipForward(5);
-    holdTimeoutRef.current = setTimeout(() => {
-      setIsHoldingForward(true);
-      holdIntervalRef.current = setInterval(() => {
-        onSkipForward(1);
-      }, 100);
-    }, 300);
-  }, [onSkipForward]);
-
-  const handleForwardEnd = useCallback(() => {
-    if (holdTimeoutRef.current) clearTimeout(holdTimeoutRef.current);
-    if (holdIntervalRef.current) clearInterval(holdIntervalRef.current);
     setIsHoldingForward(false);
   }, []);
+
+  useEffect(() => stopHold, [stopHold]);
+
+  const startHold = useCallback((direction: 'back' | 'forward') => {
+    stopHold();
+    const step = (seconds: number) => {
+      if (direction === 'back') skipRef.current.onSkipBackward(seconds);
+      else skipRef.current.onSkipForward(seconds);
+    };
+    step(5);
+    holdTimeoutRef.current = setTimeout(() => {
+      holdTimeoutRef.current = null;
+      if (direction === 'back') setIsHoldingRewind(true);
+      else setIsHoldingForward(true);
+      holdIntervalRef.current = setInterval(() => step(1), 100);
+    }, 300);
+  }, [stopHold]);
+
+  const handleRewindStart = useCallback(() => startHold('back'), [startHold]);
+  const handleForwardStart = useCallback(() => startHold('forward'), [startHold]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -89,12 +91,11 @@ export function MobileTransportControls({
 
         {/* Rewind */}
         <button
-          onMouseDown={handleRewindStart}
-          onMouseUp={handleRewindEnd}
-          onMouseLeave={handleRewindEnd}
-          onTouchStart={handleRewindStart}
-          onTouchEnd={handleRewindEnd}
-          className={`control-button w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all ${
+          onPointerDown={handleRewindStart}
+          onPointerUp={stopHold}
+          onPointerLeave={stopHold}
+          onPointerCancel={stopHold}
+          className={`control-button touch-none w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all ${
             isHoldingRewind ? 'bg-primary/20 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
           aria-label="Rewind"
@@ -135,12 +136,11 @@ export function MobileTransportControls({
 
         {/* Fast forward */}
         <button
-          onMouseDown={handleForwardStart}
-          onMouseUp={handleForwardEnd}
-          onMouseLeave={handleForwardEnd}
-          onTouchStart={handleForwardStart}
-          onTouchEnd={handleForwardEnd}
-          className={`control-button w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all ${
+          onPointerDown={handleForwardStart}
+          onPointerUp={stopHold}
+          onPointerLeave={stopHold}
+          onPointerCancel={stopHold}
+          className={`control-button touch-none w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all ${
             isHoldingForward ? 'bg-primary/20 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
           aria-label="Fast forward"
@@ -188,4 +188,4 @@ export function MobileTransportControls({
       </div>
     </div>
   );
-}
+});
