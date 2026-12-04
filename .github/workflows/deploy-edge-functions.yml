@@ -55,9 +55,10 @@ jobs:
             FUNCS="$INPUT_FUNCTIONS"
           else
             # Function dirs touched by this push, excluding _shared (which has
-            # no deployable function of its own).
+            # no deployable function of its own). A file directly under
+            # supabase/functions/ belongs to no function and is skipped.
             FUNCS=$(git diff --name-only "$BEFORE_SHA" "$HEAD_SHA" -- 'supabase/functions/**' \
-              | awk -F/ '{print $3}' | grep -v '^_shared$' | sort -u | tr '\n' ' ')
+              | awk -F/ 'NF > 3 {print $3}' | grep -v '^_shared$' | sort -u | tr '\n' ' ')
             if git diff --name-only "$BEFORE_SHA" "$HEAD_SHA" -- 'supabase/functions/_shared/**' | grep -q .; then
               echo "::warning::supabase/functions/_shared changed. Functions importing it are NOT redeployed automatically — run this workflow manually for each one that needs the new shared code."
             fi

@@ -401,29 +401,29 @@ serve(async (req) => {
   }
 
   try {
-    const { query: rawQuery, maxResults = 5, pageToken, artist: rawArtist, title: rawTitle, refresh = false, durationSeconds } = await req.json();
+    const { query: rawQuery, maxResults = 5, pageToken: rawPageToken, artist: rawArtist, title: rawTitle, refresh: rawRefresh = false, durationSeconds } = await req.json();
     const badRequest = (error: string) => new Response(JSON.stringify({ error }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
     const isOptionalText = (v: unknown) => v === undefined || v === null || typeof v === 'string';
-    if (!isOptionalText(rawQuery) || !isOptionalText(rawArtist) || !isOptionalText(rawTitle)) {
+    if (!isOptionalText(rawQuery) || !isOptionalText(rawArtist) || !isOptionalText(rawTitle) || !isOptionalText(rawPageToken)) {
       return badRequest('invalid_input');
     }
-    if (
-      (rawQuery && rawQuery.length > MAX_TEXT_LEN) ||
-      (rawArtist && rawArtist.length > MAX_TEXT_LEN) ||
-      (rawTitle && rawTitle.length > MAX_TEXT_LEN)
-    ) {
-      return badRequest('input_too_long');
+    if (rawPageToken && (rawPageToken.length > MAX_TEXT_LEN || !/^[\w-]+$/.test(rawPageToken))) {
+      return badRequest('invalid_input');
     }
-    const artist: string | undefined = rawArtist || undefined;
-    const title: string | undefined = rawTitle || undefined;
+    const pageToken: string | undefined = rawPageToken || undefined;
+    const refresh = rawRefresh === true;
+    // Over-long text is clipped, not refused: a very long title still gets a search.
+    const clip = (v: string | null | undefined) => (v ? v.slice(0, MAX_TEXT_LEN) : undefined);
+    const artist: string | undefined = clip(rawArtist);
+    const title: string | undefined = clip(rawTitle);
     // With artist + title, the search terms and the cache key both come from
     // them; a separately supplied `query` is only used when they are absent.
     const query: string = (artist && title)
       ? `${artist} ${title}`.replace(/\s+/g, ' ').trim()
-      : String(rawQuery || '');
+      : String(clip(rawQuery) || '');
     // Expected track length from Discogs metadata (client omits it when only
     // the 240s placeholder default is known).
     const expectedSec = Number(durationSeconds) > 0 ? Number(durationSeconds) : 0;
@@ -435,7 +435,7 @@ serve(async (req) => {
       });
     }
 
-    const limit = Number(maxResults) || 5;
+    const limit = Math.min(Math.max(Math.trunc(Number(maxResults)) || 5, 1), 10);
     let existingVideoId: string | null = null;
 
     // 0) Permanent DB cache by artist/title.

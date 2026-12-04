@@ -320,6 +320,8 @@ export function usePlayer(
   const updateTime = useCallback(() => {
     if (playerRef.current && typeof playerRef.current.getCurrentTime === 'function') {
       const time = playerRef.current.getCurrentTime();
+      // The iframe answers `undefined` while a video is loading or unavailable.
+      if (!Number.isFinite(time)) return;
       // Right after a seek the iframe can still report the old position;
       // showing it would make the playhead jump back for a moment.
       const pending = lastSeekRef.current;

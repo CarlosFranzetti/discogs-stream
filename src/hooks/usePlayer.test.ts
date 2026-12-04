@@ -355,3 +355,20 @@ describe('sortSequential', () => {
     expect(ids(sortSequential(sample))).toEqual(ids(reference(sample)));
   });
 });
+
+describe('usePlayer — time reporting', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('ignores a player that cannot report a position yet', () => {
+    vi.useFakeTimers();
+    const hook = setup();
+    (hook.result.current.playerRef as { current: unknown }).current = {
+      getCurrentTime: () => undefined,
+      getDuration: () => undefined,
+      playVideo: () => {},
+    };
+    act(() => hook.result.current.play());
+    act(() => { vi.advanceTimersByTime(350); });
+    expect(hook.result.current.currentTime).toBe(0);
+  });
+});

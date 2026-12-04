@@ -67,21 +67,31 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 // The OAuth callback must return to one of the app's own origins, on `/`, with
 // exactly the `discogs_callback=true` query and no fragment or credentials.
+// Origins are matched exactly (no patterns). Further exact origins, such as a
+// preview deployment or another local port, can be listed comma-separated in
+// the DISCOGS_CALLBACK_ORIGINS function secret.
 const CALLBACK_ORIGINS = new Set([
   'https://discogs-stream.vercel.app',
   'http://localhost:8080',
   'http://127.0.0.1:8080',
+  ...(Deno.env.get('DISCOGS_CALLBACK_ORIGINS') || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter((o) => /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/.test(o)),
 ]);
-const CALLBACK_PREVIEW_ORIGIN = /^https:\/\/discogs-stream-[a-z0-9-]+-carlosfranzettis-projects\.vercel\.app$/;
 
-function isAllowedCallbackUrl(value: string): boolean {
+// Returns the callback in canonical form (rebuilt from the parsed origin), or
+// null when it is not one of ours. The canonical form is what is sent on, so
+// the value that was checked and the value that is used cannot differ.
+function canonicalCallbackUrl(value: string): string | null {
   try {
     const u = new URL(value);
-    if (u.username || u.password || u.hash) return false;
-    if (u.pathname !== '/' || u.search !== '?discogs_callback=true') return false;
-    return CALLBACK_ORIGINS.has(u.origin) || CALLBACK_PREVIEW_ORIGIN.test(u.origin);
+    if (u.username || u.password || u.hash) return null;
+    if (u.pathname !== '/' || u.search !== '?discogs_callback=true') return null;
+    if (!CALLBACK_ORIGINS.has(u.origin)) return null;
+    return `${u.origin}/?discogs_callback=true`;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -116,8 +126,8 @@ serve(async (req) => {
     const action = url.searchParams.get('action');
 
     if (action === 'request_token') {
-      const callbackUrl = url.searchParams.get('callback_url') || '';
-      if (!isAllowedCallbackUrl(callbackUrl)) {
+      const callbackUrl = canonicalCallbackUrl(url.searchParams.get('callback_url') || '');
+      if (!callbackUrl) {
         return jsonResponse({ error: 'invalid_callback_url' }, 400);
       }
       const requestTokenUrl = 'https://api.discogs.com/oauth/request_token';

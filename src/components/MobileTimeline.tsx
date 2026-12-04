@@ -77,17 +77,21 @@ export function MobileTimeline({ currentTime, duration, onSeek, trackId }: Mobil
   const onSeekRef = useRef(onSeek);
   const durationRef = useRef(duration);
   onSeekRef.current = onSeek;
-  durationRef.current = duration;
+  durationRef.current = Number.isFinite(duration) ? duration : 0;
   const endDragRef = useRef<(() => void) | null>(null);
 
   // Drop any drag listeners if the component goes away mid-drag.
   useEffect(() => () => { endDragRef.current?.(); }, []);
 
-  const shownTime = isDragging ? (dragFraction as number) * duration : currentTime;
+  // Either value can be missing for a moment while a video loads; the bar
+  // then shows zero rather than passing NaN into the SVG.
+  const safeTime = Number.isFinite(currentTime) ? currentTime : 0;
+  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const shownTime = isDragging ? (dragFraction as number) * safeDuration : safeTime;
   const progress = isDragging
     ? (dragFraction as number) * 100
-    : duration > 0
-      ? Math.max(0, Math.min(100, (currentTime / duration) * 100))
+    : safeDuration > 0
+      ? Math.max(0, Math.min(100, (safeTime / safeDuration) * 100))
       : 0;
 
   const amplitudes = useMemo(() => {
@@ -213,7 +217,7 @@ export function MobileTimeline({ currentTime, duration, onSeek, trackId }: Mobil
 
       <div className="flex justify-between text-[10px] sm:text-xs text-muted-foreground px-1">
         <span>{formatTime(shownTime)}</span>
-        <span>{formatTime(duration)}</span>
+        <span>{formatTime(safeDuration)}</span>
       </div>
     </div>
   );
