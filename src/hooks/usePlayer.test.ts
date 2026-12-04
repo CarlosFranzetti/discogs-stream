@@ -194,6 +194,16 @@ describe('usePlayer — the playing track survives library changes', () => {
     expect(hook.result.current.currentTrack.id).toBe(playing);
   });
 
+  it('keeps a track that is paused part-way through', () => {
+    const hook = setup();
+    const current = hook.result.current.currentTrack.id;
+    act(() => hook.result.current.setCurrentTime(42));
+
+    hook.rerender({ tracks: library.filter((t) => t.id !== current), key: null });
+
+    expect(hook.result.current.currentTrack.id).toBe(current);
+  });
+
   it('lets the next track slide in when nothing is playing', () => {
     const hook = setup();
     const current = hook.result.current.currentTrack.id;
@@ -271,6 +281,23 @@ describe('usePlayer — seeking', () => {
 
     expect(player.playVideo).toHaveBeenCalledTimes(1);
     expect(hook.result.current.isPlaying).toBe(true);
+  });
+
+  it('a pause right after a seek stays paused', () => {
+    vi.useFakeTimers();
+    const hook = setup();
+    const player = fakePlayer();
+    attach(hook, player);
+    act(() => hook.result.current.play());
+    player.playVideo.mockClear();
+
+    act(() => hook.result.current.seekTo(30));
+    act(() => { vi.advanceTimersByTime(50); });
+    act(() => hook.result.current.pause());
+    act(() => { vi.advanceTimersByTime(500); });
+
+    expect(player.playVideo).not.toHaveBeenCalled();
+    expect(hook.result.current.isPlaying).toBe(false);
   });
 
   it('repeated forward steps add up even while the player still reports the old position', () => {

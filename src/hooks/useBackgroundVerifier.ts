@@ -33,7 +33,10 @@ const POLL_MS = 3000;
 const POST_PROCESS_MS = 500;
 
 interface RetryState {
+  /** Searches that answered "nothing found"; these are what MAX_ATTEMPTS limits. */
   attempts: number;
+  /** Searches that could not be reached; they wait longer each time but do not use up the tries. */
+  errors: number;
   nextTryAt: number;
   lastOutcome: 'none' | 'error';
 }
@@ -121,10 +124,14 @@ export function useBackgroundVerifier({
     };
 
     const recordMiss = (id: string, outcome: 'none' | 'error') => {
-      const attempts = (retryState.current.get(id)?.attempts ?? 0) + 1;
+      const prev = retryState.current.get(id);
+      const attempts = (prev?.attempts ?? 0) + (outcome === 'none' ? 1 : 0);
+      const errors = (prev?.errors ?? 0) + (outcome === 'error' ? 1 : 0);
+      const step = outcome === 'none' ? attempts : errors;
       retryState.current.set(id, {
         attempts,
-        nextTryAt: Date.now() + RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length) - 1],
+        errors,
+        nextTryAt: Date.now() + RETRY_DELAYS_MS[Math.min(step, RETRY_DELAYS_MS.length) - 1],
         lastOutcome: outcome,
       });
     };

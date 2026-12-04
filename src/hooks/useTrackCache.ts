@@ -189,20 +189,37 @@ export function useTrackCache() {
     }
   }, []);
 
-  const loadTracks = useCallback(async (ownerKey: string, source?: Track['source']): Promise<TrackCacheRow[]> => {
-    if (!ownerKey) return [];
+  /**
+   * Rows for an owner, with `ok: false` when the cloud could not be read. An
+   * unreadable cloud is not an empty one: callers that decide what to save or
+   * look up from "the cloud has nothing" must use this, not `loadTracks`.
+   */
+  const loadTracksResult = useCallback(
+    async (ownerKey: string, source?: Track['source']): Promise<{ rows: TrackCacheRow[]; ok: boolean }> => {
+      if (!ownerKey) return { rows: [], ok: true };
+      try {
+        const { data, error } = await supabase.functions.invoke('track-cache', {
+          body: {
+            action: 'get',
+            owner_key: ownerKey,
+            source,
+          },
+        });
+        if (error) return { rows: [], ok: false };
+        return { rows: (data?.rows || []) as TrackCacheRow[], ok: true };
+      } catch {
+        return { rows: [], ok: false };
+      }
+    },
+    [],
+  );
 
-    const { data, error } = await supabase.functions.invoke('track-cache', {
-      body: {
-        action: 'get',
-        owner_key: ownerKey,
-        source,
-      },
-    });
-
-    if (error) return [];
-    return (data?.rows || []) as TrackCacheRow[];
-  }, []);
+  /** Rows for an owner; an unreadable cloud reads as no rows. */
+  const loadTracks = useCallback(
+    async (ownerKey: string, source?: Track['source']): Promise<TrackCacheRow[]> =>
+      (await loadTracksResult(ownerKey, source)).rows,
+    [loadTracksResult],
+  );
 
   /**
    * Fills tracks from cached rows. Returns the SAME array when nothing changed
@@ -261,6 +278,7 @@ export function useTrackCache() {
   return {
     upsertTracks,
     loadTracks,
+    loadTracksResult,
     applyCachedMetadata,
     deleteTracks,
   };

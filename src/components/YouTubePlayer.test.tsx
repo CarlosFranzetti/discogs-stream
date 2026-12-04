@@ -11,6 +11,7 @@ interface FakePlayer {
   opts: YT.PlayerOptions;
   loads: string[];
   plays: number;
+  stops: number;
   destroyed: boolean;
   becomeReady: () => void;
   [k: string]: unknown;
@@ -27,6 +28,7 @@ function installFakeYT() {
         opts,
         loads: [],
         plays: 0,
+        stops: 0,
         destroyed: false,
         destroy() { p.destroyed = true; },
         becomeReady() {
@@ -36,6 +38,7 @@ function installFakeYT() {
             pauseVideo() {},
             loadVideoById(id: string) { p.loads.push(id); },
             playVideo() { p.plays += 1; },
+            stopVideo() { p.stops += 1; },
           });
           (opts.events as Events).onReady!({ target: p as unknown as YT.Player, data: 0 });
         },
@@ -117,9 +120,29 @@ describe('YouTubePlayer', () => {
     expect(players[0].loads).toEqual([]);
     rerender(<YouTubePlayer {...props} videoId="b" />);
     expect(players[0].loads).toEqual(['b']);
-    rerender(<YouTubePlayer {...props} videoId="" />); // empty id never stops or reloads
-    expect(players[0].loads).toEqual(['b']);
+    expect(players[0].stops).toBe(0);
     expect(players).toHaveLength(1);
+  });
+
+  it('an empty id stops the video once, and the same id asked for again is loaded afresh', async () => {
+    const props = baseProps();
+    const { rerender } = render(<YouTubePlayer {...props} videoId="a" />);
+    await flush();
+    act(() => players[0].becomeReady());
+    rerender(<YouTubePlayer {...props} videoId="" />);
+    rerender(<YouTubePlayer {...props} videoId="" onError={() => {}} />);
+    expect(players[0].stops).toBe(1);
+    expect(players[0].loads).toEqual([]);
+    rerender(<YouTubePlayer {...props} videoId="a" />);
+    expect(players[0].loads).toEqual(['a']);
+    expect(players).toHaveLength(1);
+  });
+
+  it('an empty id before anything was loaded stops nothing', async () => {
+    render(<YouTubePlayer {...baseProps()} videoId="" />);
+    await flush();
+    act(() => players[0].becomeReady());
+    expect(players[0].stops).toBe(0);
   });
 
   it('creates no player when unmounted before the API resolves', async () => {

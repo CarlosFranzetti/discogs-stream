@@ -82,6 +82,8 @@ export function MobileTimeline({ currentTime, duration, onSeek, trackId }: Mobil
 
   // Drop any drag listeners if the component goes away mid-drag.
   useEffect(() => () => { endDragRef.current?.(); }, []);
+  // A drag started on one track is abandoned when another track takes over.
+  useEffect(() => { endDragRef.current?.(); }, [trackId]);
 
   // Either value can be missing for a moment while a video loads; the bar
   // then shows zero rather than passing NaN into the SVG.

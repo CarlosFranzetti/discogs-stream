@@ -37,7 +37,7 @@ import { useCoverArtScraper } from '@/hooks/useCoverArtScraper';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useAudioController } from '@/hooks/useAudioController';
 import {
-  resolveOwnerKey, rowCacheSignature, trackCacheSignature, useTrackCache, type TrackCacheRow,
+  resolveOwnerKey, trackCacheSignature, useTrackCache, type TrackCacheRow,
 } from '@/hooks/useTrackCache';
 import { useCsvTrackExpander } from '@/hooks/useCsvTrackExpander';
 import { useDiscogsSync } from '@/hooks/useDiscogsSync';
@@ -381,6 +381,8 @@ export function MobilePlayer() {
   // on it tries again.
   const stalledTrackIdRef = useRef<string | null>(null);
   const [resolveNonce, setResolveNonce] = useState(0);
+  // Tracks whose video was reloaded once after a playback error (code 5).
+  const reloadedAfterErrorRef = useRef<Set<string>>(new Set());
 
   // Play a user playlist: in its own order from the top, shuffled, or from a
   // tapped row. If it is already the playing context this is a restart;
@@ -434,14 +436,22 @@ export function MobilePlayer() {
   const volumeDown = useCallback(() => setVolume(volumeRef.current - 5), [setVolume]);
   // Play/pause from any control. Pressing play on the track automatic
   // skipping stopped at looks for its video again.
-  const handleTogglePlay = useCallback(() => {
+  const retryIfStalled = useCallback(() => {
     const track = currentTrackRef.current;
-    if (!isPlaying && track && stalledTrackIdRef.current === track.id) {
+    if (track && stalledTrackIdRef.current === track.id) {
       stalledTrackIdRef.current = null;
       if (!track.youtubeId) setResolveNonce((n) => n + 1);
     }
+  }, []);
+  const handleTogglePlay = useCallback(() => {
+    if (!isPlaying) retryIfStalled();
     togglePlay();
-  }, [isPlaying, togglePlay]);
+  }, [isPlaying, togglePlay, retryIfStalled]);
+  // Play from the lock screen or a media key.
+  const handleMediaPlay = useCallback(() => {
+    retryIfStalled();
+    play();
+  }, [retryIfStalled, play]);
   useKeyboardShortcuts({
     onTogglePlay: decksActive ? noop : handleTogglePlay,
     onSkipPrev: decksActive ? noop : skipPrev,
@@ -475,7 +485,7 @@ export function MobilePlayer() {
 
   // Cover art scraper hook
   const { scrapeCoverArt, batchLoadCoverArtFromDb } = useCoverArtScraper();
-  const { upsertTracks, loadTracks, applyCachedMetadata, deleteTracks } = useTrackCache();
+  const { upsertTracks, loadTracks, loadTracksResult, applyCachedMetadata, deleteTracks } = useTrackCache();
   const ownerKey = useMemo(() => resolveOwnerKey(credentials?.username), [credentials?.username]);
   const cachedRowsRef = useRef<TrackCacheRow[]>([]);
 
@@ -525,7 +535,9 @@ export function MobilePlayer() {
   // here so they are not written straight back.
   const savedSignaturesRef = useRef<Map<string, string>>(new Map());
   const noteCloudRows = useCallback((rows: TrackCacheRow[]) => {
-    for (const row of rows) savedSignaturesRef.current.set(row.track_id, rowCacheSignature(row));
+    // The signature of the track a row turns into (rowToTrack fills gaps such
+    // as a missing cover), so a freshly loaded track compares as saved.
+    for (const row of rows) savedSignaturesRef.current.set(row.track_id, trackCacheSignature(rowToTrack(row)));
   }, []);
 
   /**
@@ -615,14 +627,42 @@ export function MobilePlayer() {
     cacheStatus,
   });
 
-  // Load cached metadata from database for faster future loads.
+  // Load cached metadata from database for faster future loads. A cloud that
+  // cannot be read is NOT treated as empty (that would upload the local
+  // library over it and look every release up again): the load is retried,
+  // and after three failures the app carries on from this device, still
+  // without saving, while the retries continue.
+  const [cloudLoadAttempt, setCloudLoadAttempt] = useState(0);
+  const [cloudGaveUp, setCloudGaveUp] = useState(false);
+  const cloudLoadOwnerRef = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setCacheStatus('loading');
-    loadTracks(ownerKey).then((rows) => {
+    let retryTimer = 0;
+    if (cloudLoadOwnerRef.current !== ownerKey) {
+      cloudLoadOwnerRef.current = ownerKey;
+      setCacheStatus('loading');
+      setCloudGaveUp(false);
+      if (cloudLoadAttempt !== 0) { setCloudLoadAttempt(0); return; }
+    }
+    loadTracksResult(ownerKey).then(({ rows, ok }) => {
       if (cancelled) return;
+      if (!ok) {
+        const failures = cloudLoadAttempt + 1;
+        if (failures === 3) {
+          setCloudGaveUp(true);
+          toast.warning('Can\u2019t reach the cloud library. Working from this device; changes are not being saved for now.', {
+            id: 'cloud-load-failed',
+            duration: 8000,
+          });
+        }
+        const delay = [5000, 15000, 45000][cloudLoadAttempt] ?? 120000;
+        retryTimer = window.setTimeout(() => setCloudLoadAttempt(failures), delay);
+        return;
+      }
+      if (cloudLoadAttempt >= 3) toast.dismiss('cloud-load-failed');
       cachedRowsRef.current = rows;
       noteCloudRows(rows);
+      setCloudGaveUp(false);
       setCacheStatus(rows.length > 0 ? 'has-data' : 'empty');
       if (rows.length > 0) {
         setDiscogsTracks((prev) => mergeCloudRows(prev, rows, false));
@@ -630,8 +670,9 @@ export function MobilePlayer() {
     });
     return () => {
       cancelled = true;
+      window.clearTimeout(retryTimer);
     };
-  }, [ownerKey, loadTracks, noteCloudRows, mergeCloudRows]);
+  }, [ownerKey, cloudLoadAttempt, loadTracksResult, noteCloudRows, mergeCloudRows]);
 
   useEffect(() => {
     if (discogsTracks.length === 0 || cachedRowsRef.current.length === 0) return;
@@ -648,13 +689,22 @@ export function MobilePlayer() {
   const savingRef = useRef(false);
   const saveFailuresRef = useRef(0);
   const saveOwnerRef = useRef<string | null>(null);
+  // Bumped by "Clear data", so a save that was in flight can tell.
+  const clearEpochRef = useRef(0);
   const cloudSaveToastId = 'cloud-save-failed';
 
   const flushCloudSave = useCallback(async () => {
     saveTimerRef.current = null;
     const owner = saveOwnerRef.current;
-    if (!owner || savingRef.current || dirtyRef.current.size === 0) return;
+    if (!owner || savingRef.current) return;
+    if (dirtyRef.current.size === 0) {
+      // Nothing left to send (the changes were undone): a past failure no
+      // longer holds anything back.
+      saveFailuresRef.current = 0;
+      return;
+    }
     savingRef.current = true;
+    const epoch = clearEpochRef.current;
     const batch = [...dirtyRef.current.values()];
     let failed = false;
     try {
@@ -663,9 +713,21 @@ export function MobilePlayer() {
       failed = true;
     }
     savingRef.current = false;
+    const scheduleNext = () => {
+      if (dirtyRef.current.size > 0 && !saveTimerRef.current) {
+        saveTimerRef.current = window.setTimeout(() => { void flushCloudSave(); }, 500);
+      }
+    };
+    // "Clear data" ran while the save was in flight: its rows may have landed
+    // after the delete, so the delete is repeated.
+    if (clearEpochRef.current !== epoch) {
+      deleteTracks(owner).catch(() => {});
+      scheduleNext();
+      return;
+    }
     // The owner changed while the save was in flight: what was sent belongs
     // to the old owner, and the new owner's bookkeeping must not be touched.
-    if (saveOwnerRef.current !== owner) return;
+    if (saveOwnerRef.current !== owner) { scheduleNext(); return; }
     if (failed) {
       // upsertTracks has already retried each chunk once and logged the
       // cause. The rows stay marked as unsaved; say so once and try again
@@ -685,14 +747,18 @@ export function MobilePlayer() {
     if (saveFailuresRef.current > 0) toast.dismiss(cloudSaveToastId);
     saveFailuresRef.current = 0;
     for (const track of batch) {
-      savedSignaturesRef.current.set(track.id, trackCacheSignature(track));
-      // Changed again while saving: stays unsaved for the next round.
+      const sent = trackCacheSignature(track);
+      savedSignaturesRef.current.set(track.id, sent);
       if (dirtyRef.current.get(track.id) === track) dirtyRef.current.delete(track.id);
+      // The track changed while this was being sent (even back to what the
+      // cloud held before): the newest copy is what must end up there.
+      const latest = examinedRef.current.get(track.id);
+      if (latest && latest !== track && trackCacheSignature(latest) !== sent) {
+        dirtyRef.current.set(track.id, latest);
+      }
     }
-    if (dirtyRef.current.size > 0 && !saveTimerRef.current) {
-      saveTimerRef.current = window.setTimeout(() => { void flushCloudSave(); }, 500);
-    }
-  }, [upsertTracks]);
+    scheduleNext();
+  }, [upsertTracks, deleteTracks]);
 
   useEffect(() => {
     if (!ownerKey) return;
@@ -719,6 +785,14 @@ export function MobilePlayer() {
     // Wait until the cloud copy for this owner has loaded: until then there
     // is nothing to compare against and everything would look unsaved.
     if (cacheStatus === 'loading') return;
+    // Forget tracks that left the library long ago, so the bookkeeping stays
+    // in proportion to the library.
+    if (examinedRef.current.size > discogsTracks.length * 2 + 1000) {
+      const live = new Set(discogsTracks.map((t) => t.id));
+      for (const id of examinedRef.current.keys()) {
+        if (!live.has(id)) examinedRef.current.delete(id);
+      }
+    }
     for (const track of discogsTracks) {
       // Demo-crate tracks are session-only: never written to the cloud cache,
       // or they would come back on the next visit posing as a real collection.
@@ -731,7 +805,10 @@ export function MobilePlayer() {
         dirtyRef.current.set(track.id, track);
       }
     }
-    if (dirtyRef.current.size === 0 || savingRef.current || saveFailuresRef.current > 0) return;
+    if (dirtyRef.current.size === 0 || savingRef.current) return;
+    // After a failure the retry timer paces the saves; it is only (re)started
+    // here if it is not running.
+    if (saveFailuresRef.current > 0 && saveTimerRef.current) return;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => { void flushCloudSave(); }, 500);
   }, [ownerKey, discogsTracks, cacheStatus, flushCloudSave]);
@@ -832,7 +909,7 @@ export function MobilePlayer() {
     if (discogsTracks.length === 0) return;
     // Wait for the cloud copy: releases whose tracks are already saved there
     // are restored from it and need no Discogs lookup at all.
-    if (cacheStatus === 'loading') return;
+    if (cacheStatus === 'loading' && !cloudGaveUp) return;
     const pending = {
       collection: [] as Track[],
       wantlist: [] as Track[],
@@ -848,7 +925,7 @@ export function MobilePlayer() {
     }
     if (pending.collection.length > 0) runTrackExpansion(pending.collection, 'collection');
     if (pending.wantlist.length > 0) runTrackExpansion(pending.wantlist, 'wantlist');
-  }, [discogsTracks, runTrackExpansion, expandRetryTick, cacheStatus]);
+  }, [discogsTracks, runTrackExpansion, expandRetryTick, cacheStatus, cloudGaveUp]);
 
   const handleVolumeChange = useCallback((value: number[]) => {
     setVolume(value[0]);
@@ -1077,6 +1154,11 @@ export function MobilePlayer() {
       deadTrackSkipsRef.current = 0;
       stalledTrackIdRef.current = trackId;
       setIsPlaying(false);
+      // A skip made a moment ago still has a short timer that sets "playing";
+      // the stop is repeated after it so the transport shows the truth.
+      window.setTimeout(() => {
+        if (stalledTrackIdRef.current === trackId) setIsPlaying(false);
+      }, 200);
       toast.error(
         unreachable
           ? 'Can\u2019t reach the video search right now. Playback is paused; press play to try again.'
@@ -1110,12 +1192,10 @@ export function MobilePlayer() {
     let settled = false;
 
     // Silence the previous track while this one is looked up: the old audio
-    // must not run on under the new track's title. `stopVideo` raises no
-    // "paused" event, so the play intent survives and the new video starts
-    // by itself once it is found.
+    // must not run on under the new track's title. With no id to show,
+    // YouTubePlayer stops its video (no "paused" event is raised, so the play
+    // intent survives and the new video starts by itself once it is found).
     setCurrentVideoId('');
-    const previous = playerRef.current;
-    if (previous && typeof previous.stopVideo === 'function') previous.stopVideo();
 
     // After 3s without an answer, move on. The lookup has not said the track
     // is dead, so its status is left alone; a late answer is still recorded.
@@ -1234,6 +1314,8 @@ export function MobilePlayer() {
       unreachableSkipsRef.current = 0;
       deadTrackSkipsRef.current = 0;
       stalledTrackIdRef.current = null;
+      const playingId = currentTrackRef.current?.id;
+      if (playingId) reloadedAfterErrorRef.current.delete(playingId);
       setIsPlaying(true);
     }
     if (state === 2) setIsPlaying(false);
@@ -1280,7 +1362,7 @@ export function MobilePlayer() {
   useMediaSession({
     track: currentTrack,
     isPlaying,
-    onPlay: play,
+    onPlay: handleMediaPlay,
     onPause: pause,
     onNext: skipNext,
     onPrev: skipPrev,
@@ -1291,8 +1373,6 @@ export function MobilePlayer() {
       : playerDuration || currentTrack?.duration || 0,
   });
 
-  // Tracks whose video was reloaded once after a playback error (code 5).
-  const reloadedAfterErrorRef = useRef<Set<string>>(new Set());
   const currentVideoIdRef = useRef(currentVideoId);
   currentVideoIdRef.current = currentVideoId;
 
@@ -1303,6 +1383,15 @@ export function MobilePlayer() {
       const trackId = track.id;
       const videoId = currentVideoIdRef.current || track.youtubeId || '';
       const stillCurrent = () => currentTrackRef.current?.id === trackId;
+      // The player can raise an error while this track has no video at all
+      // (nothing loaded, or the previous video just stopped). That says
+      // nothing about this track.
+      if (!videoId) return;
+      // An error that belongs to a video other than this track's (a late
+      // event from the previous one) says nothing about this track.
+      const player = playerRef.current;
+      const loadedId = player && typeof player.getVideoData === 'function' ? player.getVideoData()?.video_id : undefined;
+      if (loadedId && videoId && loadedId !== videoId) return;
 
       if (code === 5) {
         // An HTML5 playback error is often transient and says nothing about
@@ -1417,6 +1506,14 @@ export function MobilePlayer() {
     for (const key of [...expandedReleaseIdsRef.current]) {
       if (key.startsWith(`${source}-`)) expandedReleaseIdsRef.current.delete(key);
     }
+    // ...but releases whose individual tracks came back are done.
+    for (const row of rows) {
+      if (row.track_position && row.release_id) {
+        const key = releaseKey(row.source, row.release_id);
+        expandedOkRef.current.add(key);
+        expandedReleaseIdsRef.current.add(key);
+      }
+    }
     setDiscogsTracks((prev) => [...prev.filter((t) => t.source !== source), ...fromDb]);
     toast.success(`Reloaded ${fromDb.length} ${source} tracks from cloud cache`);
   }, [loadTracks, ownerKey, noteCloudRows]);
@@ -1515,6 +1612,7 @@ export function MobilePlayer() {
     clearCache();
     // Drop every pending or remembered save first, so nothing recreates the
     // rows that are about to be deleted.
+    clearEpochRef.current += 1;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = null;
     dirtyRef.current.clear();
@@ -1601,7 +1699,7 @@ export function MobilePlayer() {
   // phone's sheet, or each docked view of the desktop workspace. Memoised so
   // the panel (itself memoised) does not re-render on every playback tick.
   const exitPlaylist = useCallback(() => setActivePlaylistId(null), []);
-  const libraryLoading = cacheStatus === 'loading' || expansionsRunning > 0 || discogsSync.isSyncing;
+  const libraryLoading = (cacheStatus === 'loading' && !cloudGaveUp) || expansionsRunning > 0 || discogsSync.isSyncing;
   const discogsUsername = credentials?.username;
   const userEmail = user?.email;
   const panelProps = useMemo(() => ({

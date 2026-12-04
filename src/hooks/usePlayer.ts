@@ -217,7 +217,10 @@ export function usePlayer(
       // source switched off, a sync). It stays in the queue until playback
       // moves on; the next library update then drops it. A dislike removes
       // it on purpose, so a disliked track is not kept.
-      const playingId = isPlayingRef.current ? currentTrackIdRef.current : undefined;
+      // "Playing" includes paused part-way through a track: pressing play
+      // again must resume that track, not whatever slid into its place.
+      const inUse = isPlayingRef.current || currentTimeRef.current > 0;
+      const playingId = inUse ? currentTrackIdRef.current : undefined;
       const pinnedId =
         playingId && !filteredIds.has(playingId) && !dislikedTracks?.some((t) => t.id === playingId)
           ? playingId
@@ -315,6 +318,8 @@ export function usePlayer(
   // Reset playerDuration when the track changes
   useEffect(() => {
     setPlayerDuration(0);
+    // A seek on the previous track says nothing about this one.
+    lastSeekRef.current = null;
   }, [currentIndex]);
 
   const updateTime = useCallback(() => {
@@ -355,6 +360,9 @@ export function usePlayer(
   }, []);
 
   const pause = useCallback(() => {
+    // A seek just before the pause must not restart playback behind it.
+    if (seekResumeTimerRef.current) window.clearTimeout(seekResumeTimerRef.current);
+    seekResumeTimerRef.current = null;
     const yt = playerRef.current;
     if (yt && typeof yt.pauseVideo === 'function') yt.pauseVideo();
     setIsPlaying(false);

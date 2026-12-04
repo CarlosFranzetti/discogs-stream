@@ -10,6 +10,7 @@ declare namespace YT {
     setPlaybackRate(suggestedRate: number): void;
     getPlaybackRate(): number;
     loadVideoById(videoId: string): void;
+    cueVideoById(videoId: string): void;
     getCurrentTime(): number;
     getDuration(): number;
     getVideoData(): { video_id: string; title: string; author: string };

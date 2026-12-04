@@ -137,10 +137,20 @@ export function YouTubePlayer({
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load a new id once the player can take it. Never reloads the id the
-  // iframe already holds.
+  // iframe already holds. An empty id means "nothing should be sounding"
+  // (the next track has no video yet): the current video is stopped, and the
+  // same id asked for again later is loaded afresh.
   useEffect(() => {
     const player = playerRef.current;
-    if (!ready || !player || !videoId || videoId === loadedIdRef.current) return;
+    if (!ready || !player) return;
+    if (!videoId) {
+      if (loadedIdRef.current) {
+        loadedIdRef.current = '';
+        if (typeof player.stopVideo === 'function') player.stopVideo();
+      }
+      return;
+    }
+    if (videoId === loadedIdRef.current) return;
     if (typeof player.loadVideoById !== 'function') return;
     loadedIdRef.current = videoId;
     player.loadVideoById(videoId);
