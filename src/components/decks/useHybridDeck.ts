@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { connectFile, normal, type Routing } from './channelGraph';
 import { cuePressAction } from './deckLogic';
 import { useDeck, type DeckApi, type DeckState } from './useDeck';
 
 export interface HybridApi extends DeckApi {
+  route: (settings: Routing) => void;
   loadFile: (file: File) => void;
   setPitch: (percent: number) => void;
 }
 
 export interface FileDeck extends DeckState {
+  processed: boolean;
   pitch: number;
 }
 
@@ -17,6 +20,8 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
   const [local, setLocal] = useState<FileDeck | null>(null);
   const current = useRef<FileDeck | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
+  const graph = useRef<ReturnType<typeof connectFile> | null>(null);
+  const routing = useRef<Routing>(normal);
   const volume = useRef(1);
   const preview = useRef(false);
   const attempt = useRef(0);
@@ -27,6 +32,10 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       current.current = { ...current.current, ...patch };
       setLocal(current.current);
     }
+    function applyMix() {
+      if (graph.current) graph.current.set(volume.current, routing.current);
+      else if (audio.current) audio.current.volume = routing.current.split ? 0 : volume.current;
+    }
     function dispose() {
       const player = audio.current;
       attempt.current++;
@@ -35,6 +44,8 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       audio.current = null;
       if (!player) return;
       player.pause();
+      graph.current?.close();
+      graph.current = null;
       URL.revokeObjectURL(player.src);
       player.removeAttribute('src');
       player.load();
@@ -48,7 +59,13 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       dispose();
       const player = new Audio();
       audio.current = player;
-      player.volume = volume.current;
+      try {
+        graph.current = connectFile(player);
+      } catch {
+        // Keep plain stereo playback available on browsers without Web Audio.
+        graph.current = null;
+      }
+      applyMix();
       player.preservesPitch = false;
       player.preload = 'auto';
       current.current = {
@@ -57,7 +74,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
           genre: '', year: 0, label: '', duration: 0, coverUrl: '', youtubeId: '', source: 'collection',
         },
         status: 'loading', duration: 0, videoId: null, time: 0, cue: 0,
-        pitch: 0, error: null, retryable: false,
+        processed: !!graph.current, pitch: 0, error: null, retryable: false,
       };
       setLocal(current.current);
       player.onloadedmetadata = () => {
@@ -91,8 +108,10 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       if (p.ended) p.currentTime = 0;
       const ticket = ++attempt.current;
       update({ status: 'playing', error: null });
-      void p.play().catch(() => {
+      const resumed = graph.current?.resume();
+      void Promise.all([resumed, p.play()]).catch(() => {
         if (attempt.current === ticket && current.current?.status !== 'error') {
+          p.pause();
           preview.current = false;
           update({ status: 'paused', error: 'Playback blocked. Press play to retry.' });
         }
@@ -142,10 +161,14 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         audio.current.playbackRate = 1 + pitch / 100;
         update({ pitch });
       },
+      route(settings) {
+        routing.current = settings;
+        applyMix();
+      },
       setVolume(value) {
         if (!Number.isFinite(value)) return;
         volume.current = Math.min(1, Math.max(0, value / 100));
-        if (audio.current) audio.current.volume = volume.current;
+        applyMix();
         remote.setVolume(value);
       },
       cuePress() {
