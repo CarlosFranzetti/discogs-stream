@@ -62,7 +62,7 @@ describe('runDiscogsSync reconcile', () => {
     });
     const res = await runDiscogsSync(deps);
     expect(res.ok).toBe(true);
-    expect(res.failedSource).toBe('wantlist');
+    expect(res.failedSource).toBeUndefined();
     expect(softDeletes()).toEqual([{ kind: 'scoped', release_ids: [5], source: 'wantlist' }]);
     expect(res.softDeleted).toBe(1);
   });
@@ -126,6 +126,7 @@ describe('runDiscogsSync reconcile', () => {
     }));
     const res = await runDiscogsSync(deps);
     expect(res.ok).toBe(true);
+    expect(res.failedSource).toBe('wantlist');
     expect(softDeletes()).toEqual([]);
   });
 });
