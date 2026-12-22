@@ -13,9 +13,9 @@ const ALL_THEME_CLASSES = [
   'theme-vintage',
 ];
 
-export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const stored = localStorage.getItem('app_theme') as string;
+function readTheme(): Theme {
+  try {
+    const stored = localStorage.getItem('app_theme');
     if (stored === 'theme-vintage') return 'theme-neon-orange';
     if (stored === 'theme-neon-yellow') return 'theme-cyberpunk';
     if (
@@ -24,20 +24,34 @@ export function useTheme() {
       stored === 'theme-neon-orange' ||
       stored === 'theme-cyberpunk'
     ) {
-      return stored as Theme;
+      return stored;
     }
-    return 'dark';
-  });
+  } catch {
+    // Storage can be disabled in private or embedded browsers.
+  }
+  return 'dark';
+}
+
+function applyTheme(theme: Theme) {
+  const root = document.documentElement;
+  root.classList.remove(...ALL_THEME_CLASSES);
+  if (theme !== 'dark') root.classList.add(theme);
+}
+
+export function restoreTheme() {
+  applyTheme(readTheme());
+}
+
+export function useTheme() {
+  const [theme, setTheme] = useState<Theme>(readTheme);
 
   useEffect(() => {
-    const root = window.document.documentElement;
-    for (const cls of ALL_THEME_CLASSES) {
-      root.classList.remove(cls);
+    applyTheme(theme);
+    try {
+      localStorage.setItem('app_theme', theme);
+    } catch {
+      // Keep the active theme for this session if persistence is unavailable.
     }
-    if (theme !== 'dark') {
-      root.classList.add(theme);
-    }
-    localStorage.setItem('app_theme', theme);
   }, [theme]);
 
   return { theme, setTheme };
