@@ -6,7 +6,7 @@ import { DeckPanel } from './DeckPanel';
 import { DECK_PLAYING_NOTICE, deckKeyForCode, isTypingTarget } from './deckLogic';
 import { Mixer } from './Mixer';
 import type { MixerValues } from './Mixer';
-import { useDeck } from './useDeck';
+import { useHybridDeck } from './useHybridDeck';
 import type { DeckApi, DeckId, DeckState } from './useDeck';
 
 export interface DecksLibraryApi {
@@ -46,7 +46,7 @@ const INITIAL_MIXER: MixerValues = {
 const NOTICE_MS = 4000;
 
 /** One line that sets expectations: what v1 does and what it cannot do yet. */
-export const DECKS_NOTE = 'Two decks, one mixer. Pitch is locked on YouTube streams.';
+export const DECKS_NOTE = 'File or drop audio for ±8% pitch. YouTube has fixed speeds.';
 
 export function DecksView({
   library,
@@ -58,8 +58,8 @@ export function DecksView({
   onEngagedChange,
 }: DecksViewProps) {
   const [mixer, setMixer] = useState<MixerValues>(INITIAL_MIXER);
-  const [stateA, apiA] = useDeck({ resolveVideoId });
-  const [stateB, apiB] = useDeck({ resolveVideoId });
+  const [stateA, apiA] = useHybridDeck({ resolveVideoId });
+  const [stateB, apiB] = useHybridDeck({ resolveVideoId });
 
   const { channelA, channelB, crossfader, master, curve } = mixer;
   const gains = useMemo(() => crossfadeGains(crossfader, curve), [crossfader, curve]);
@@ -227,7 +227,7 @@ export function DecksView({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 bg-background text-foreground">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-background text-foreground">
       {header ?? (
         <header className="flex shrink-0 items-center gap-3 px-1">
           <h2 className="font-sans text-sm font-bold uppercase tracking-[0.14em] text-primary">Decks</h2>
@@ -259,7 +259,7 @@ export function DecksView({
         <DeckPanel id="B" state={stateB} api={apiB} onDropTrackId={dropB} notice={notices.B} active={active} mirrored />
       </div>
 
-      <div className="min-h-0 flex-1">{active ? renderLibrary?.(libraryApi) : null}</div>
+      <div className="min-h-[180px] flex-1">{active ? renderLibrary?.(libraryApi) : null}</div>
     </div>
   );
 }
