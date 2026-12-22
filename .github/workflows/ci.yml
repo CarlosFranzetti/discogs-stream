@@ -2,9 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
-    branches: [master]
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,6 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -22,8 +27,15 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      - name: Validate project documentation and branch targets
+        run: node scripts/check-project.mjs
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Report production dependency advisories
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Test
         run: npm test

@@ -1,4 +1,6 @@
-# 🎵 Discogs Vinyl Collection Streamer
+# Discogs Stream
+
+[Documentation](docs/README.md) · [Release plan](.planning/ROADMAP.md) · [Current state](memorystate.md) · [Technical requirements](TRD.md)
 
 > 🎧 **Your entire vinyl collection, right in your pocket.** 🔥
 
@@ -149,4 +151,3 @@ This project is open source and available under the MIT License.
 *For vinyl lovers, by vinyl lovers.* 📀✨
 
 **Happy Streaming!** 🎧🔥
-# Dichrompler

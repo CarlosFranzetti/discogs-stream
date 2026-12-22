@@ -52,7 +52,7 @@ npm run preview
 - **Never interrupt the music.** The current track is anchored by id during render in `usePlayer`; do not set the index and the playlist separately, and do not remount a player element.
 - **All Discogs lookups go through `src/lib/discogsPublic.ts`** (one prioritised, rate-limited queue). Never call the `discogs-public` function directly.
 - **A failed cloud save is reported, not swallowed.** `upsertTracks` throws when rows are lost; handle it.
-- **Edge functions deploy by name, through CI, on a merge to master.** `master` is production: never push or merge to it unless the owner has said so in the conversation.
+- **Edge functions deploy by name, through CI, on a merge to main.** `main` is the release branch: never push or merge to it unless the owner has said so in the conversation.
 - **The library can be thousands of tracks.** No per-row O(n) work, no whole-library writes for one changed row, no unmemoised props into the memoised `PlaylistPanel`.
 - **Check UI changes in a browser** at phone and desktop sizes (`browser-check` skill). Audio never plays from the cloud sandbox; say so instead of reporting playback as verified.
 
@@ -172,7 +172,7 @@ Configured for Vercel deployment via `vercel.json`:
 - Aggressive caching for `/assets/*` (immutable)
 - Security headers (CSP, HSTS, X-Frame-Options, etc.)
 
-Pushes to master auto-deploy the frontend to production. Edge functions deploy through `.github/workflows/deploy-edge-functions.yml`, always by name (verify_jwt rule and other deployment gotchas: `memorystate.md`, "Deployment facts that bite").
+Check the Vercel target and commit after merging main. Edge functions deploy through `.github/workflows/deploy-edge-functions.yml`, always by name (verify_jwt rule and other deployment gotchas: `memorystate.md`, "Deployment facts that bite").
 
 Manual deploy with Vercel CLI:
 ```bash

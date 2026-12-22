@@ -336,3 +336,8 @@ Superseded by v2 above; kept for history.
 3. ✅ `run-migration` was never deployed remotely — nothing to delete (repo copy removed in Pass 1)
 4. ⏳ Still open: set a dedicated `SESSION_SECRET` on edge functions (currently falls back to service-role key)
 5. ✅ Live guard verification against prod: rescan w/o service key → 401; username-key track-cache upsert w/o session → 401; `csv-*` upsert+delete roundtrip → ok (test row cleaned up)
+
+
+## 2026-12-22 | Recovery branch
+
+Reconciled main and historical master references, archived the May plan, indexed Markdown and added technical acceptance criteria. Updated CI branch filters and changed Settings and player scrolling. Deployment and device results belong in the release record after verification.

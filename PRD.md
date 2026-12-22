@@ -4,7 +4,7 @@
 **Date:** 2026-11-21
 **Owner:** Carlos Franzetti
 
-Describes the product as it is built. Planned work is in `FUTURE.md`; engineering state is in `memorystate.md`.
+Product baseline as of November 21. See [technical requirements](TRD.md) and [current state](memorystate.md) for later changes. Planned work is in `FUTURE.md`; engineering state is in `memorystate.md`.
 
 ---
 

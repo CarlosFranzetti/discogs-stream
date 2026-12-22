@@ -219,12 +219,12 @@ export function SettingsDialog({
           <Settings className="w-5 h-5" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[400px] bg-card border-border p-0 font-sans">
+      <DialogContent className="sm:max-w-[400px] bg-card border-border p-0 font-sans max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)]">
         <DialogHeader className="px-5 pt-3 pb-2 border-b border-border/50">
           <DialogTitle className="text-sm font-medium text-foreground">Settings</DialogTitle>
         </DialogHeader>
 
-        <div className="px-5 pt-4 pb-4 space-y-4">
+        <div className="px-5 pt-4 pb-4 space-y-4 min-h-0 overflow-y-auto overscroll-contain">
 
           {/* ─────────── Appearance ─────────── */}
           <section className="space-y-2.5">
