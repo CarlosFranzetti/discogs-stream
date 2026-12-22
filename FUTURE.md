@@ -12,7 +12,7 @@ Historical mobile UX audit backlog (tracked in the roadmap as Phase F). A read-o
 
 ### MEDIUM
 - [x] M1 (fixed 2026-11-21) Title screen is `h-screen overflow-hidden` with no scroll child; rows fall below the fold on small phones. `src/components/MobileTitleScreen.tsx`
-- [ ] M2 No `overscroll-behavior` on html/body: page bounce and pull-to-refresh can reload the page and kill playback. `src/index.css`
+- [ ] M2 Vertical overscroll containment added in R2. Check playlist scrolling and pull-to-refresh on a real phone.
 - [ ] M3 Tap targets well under 40px: transport row (20-28px), header menu button (28px, no aria-label), dialog close (16px), settings pills and buttons, title-screen clear-CSV X (12px). `MobileTransportControls.tsx`, `MobilePlayer.tsx`, `ui/dialog.tsx`, `SettingsDialog.tsx`, `MobileTitleScreen.tsx`
   - Note 2026-11-21: the playlist panel's own tap targets were enlarged (36-44px) in the second pass, so that part is addressed. The transport row, dialog close and settings controls are not.
   - Note 2026-11-30: the header menu button now has an aria-label and a 40px target (on branch `9719e15`, not merged).
@@ -20,7 +20,7 @@ Historical mobile UX audit backlog (tracked in the roadmap as Phase F). A read-o
 - [ ] M5 Timeline touch seeking lacks `touch-action: none` and a `touchcancel` handler (listener can stick). `src/components/MobileTimeline.tsx`
 - [ ] M6 "Start Listening" unmounts and rebuilds the preloaded YouTube player (different root element types in the two branches). `src/components/MobilePlayer.tsx`
 - [ ] M7 `/manifest.json` is the Chrome-extension manifest, not a web app manifest, so Android cannot install the PWA standalone. Needs a separate `site.webmanifest` plus 192 and 512 icons. `public/manifest.json`, `index.html`
-- [ ] M8 The saved theme is only applied once the Settings dialog mounts, so the title screen always shows the default theme. `src/hooks/useTheme.ts`, `SettingsDialog.tsx`
+- [ ] M8 Startup now restores the saved theme. Verify the title screen on a cold mobile launch.
 
 ### LOW
 - [ ] Pitch row mount/unmount shifts the transport by about 20px. `MobilePlayer.tsx`
