@@ -39,6 +39,7 @@ export interface SyncResult {
   softDeleted: number;
   /** Rows that could not be written to the cloud cache (sync still counts as ok). */
   failedRows?: number;
+  failedSource?: 'collection' | 'wantlist';
   error?: string;
 }
 
@@ -106,7 +107,8 @@ export async function runDiscogsSync(
       const colData = (await callDiscogsApi(session, username, 'collection_full')) as {
         releases?: unknown[];
       };
-      const collectionReleases = colData?.releases || [];
+      if (!Array.isArray(colData?.releases)) throw new Error('Invalid collection response');
+      const collectionReleases = colData.releases;
       collectionTracks = releasesToTracks(collectionReleases, 'collection');
       collectionOk = true;
       for (let i = 0; i < collectionTracks.length; i += 100) {
@@ -134,7 +136,8 @@ export async function runDiscogsSync(
       const wantData = (await callDiscogsApi(session, username, 'wantlist_full')) as {
         wants?: unknown[];
       };
-      const wantReleases = wantData?.wants || [];
+      if (!Array.isArray(wantData?.wants)) throw new Error('Invalid wantlist response');
+      const wantReleases = wantData.wants;
       wantlistTracks = releasesToTracks(wantReleases, 'wantlist');
       wantlistOk = true;
       for (let i = 0; i < wantlistTracks.length; i += 100) {
@@ -172,7 +175,13 @@ export async function runDiscogsSync(
 
     // Only reconcile when BOTH lists fetched successfully — otherwise a failed or
     // partial fetch would soft-delete releases that are actually still present.
-    if (collectionOk && wantlistOk) {
+    // A failed save may include the destination of a move between lists.
+    // Preserve old rows until every replacement has been persisted.
+    if (!collectionOk || !wantlistOk || failedRows > 0) {
+      const failedSource = !collectionOk ? 'collection' : !wantlistOk ? 'wantlist' : undefined;
+      onProgress?.({ phase: 'done', collected: upserted, message: 'Partial sync. Re-sync to retry.' });
+      return { ok: true, upserted, softDeleted, failedRows, failedSource };
+    } else {
       // Soft-delete goes through the edge function: discogs_track_cache is
       // RLS-locked to service_role, so the browser cannot update it (D-05).
       for (const source of ['collection', 'wantlist'] as const) {

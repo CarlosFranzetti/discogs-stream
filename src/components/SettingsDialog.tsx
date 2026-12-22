@@ -367,7 +367,7 @@ export function SettingsDialog({
                 <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-muted-foreground/80 px-0.5">
                   <span>Last sync</span>
                   <span className="text-right text-foreground/70">{formatRelative(lastSyncAt)}</span>
-                  <span>Last rescan</span>
+                  <span>Last scheduled rescan</span>
                   <span className="text-right text-foreground/70">{formatRelative(lastRescanAt)}</span>
                 </div>
 
@@ -387,7 +387,7 @@ export function SettingsDialog({
                     <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
                     {isSyncing ? 'Syncing…' : 'Re-sync'}
                   </Button>
-                  <Button
+                  {onRescanNow ? <Button
                     variant="outline" size="sm"
                     className="w-full gap-1.5 text-[11px] h-8"
                     onClick={handleRescan}
@@ -395,7 +395,7 @@ export function SettingsDialog({
                   >
                     <Radar className={`w-3 h-3 ${isRescanning ? 'animate-spin' : ''}`} />
                     {isRescanning ? 'Rescanning…' : 'Rescan links'}
-                  </Button>
+                  </Button> : <span className="self-center text-xs text-muted-foreground">Links refresh weekly</span>}
                 </div>
               </div>
             ) : (

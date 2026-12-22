@@ -1875,7 +1875,6 @@ export function MobilePlayer() {
             lastRescanAt={discogsSync.lastRescanAt}
             syncError={discogsSync.error}
             onSyncNow={discogsSync.syncNow}
-            onRescanNow={discogsSync.rescanNow}
             onReloadCollection={() => reloadSource('collection')}
             onReloadWantlist={() => reloadSource('wantlist')}
           />

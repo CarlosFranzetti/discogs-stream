@@ -341,3 +341,5 @@ Superseded by v2 above; kept for history.
 ## 2026-12-22 | Recovery branch
 
 Reconciled main and historical master references, archived the May plan, indexed Markdown and added technical acceptance criteria. Updated CI branch filters and changed Settings and player scrolling. Deployment and device results belong in the release record after verification.
+
+PR #28 follow-up protects old rows when a list response or save fails, keeps the prior successful sync timestamp and reports partial results. The browser now shows the scheduled rescan instead of offering a service-only operation. No server credentials or database changes. Follow up on malformed upstream pages in discogs-api, which still defaults missing arrays to empty.
