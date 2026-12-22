@@ -1,0 +1,72 @@
+<!doctype html>
+<html><head><title>Deck playback check</title></head>
+<body><div id="root"></div>
+<script type="module">
+const report = body => fetch('/deck-test-result', { method: 'POST', body });
+const byLabel = label => document.querySelector('[aria-label="' + label + '"]');
+const wait = async (test, message) => {
+  for (let n = 0; n < 200; n++) {
+    if (test()) return;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw Error(message);
+};
+function wav(hz) {
+  const bytes = new Uint8Array(44 + 8000 * 30);
+  const view = new DataView(bytes.buffer);
+  const tag = (i, t) => bytes.set(new TextEncoder().encode(t), i);
+  const u32 = (i, v) => view.setUint32(i, v, true);
+  tag(0, 'RIFF'); u32(4, bytes.length - 8); tag(8, 'WAVEfmt '); u32(16, 16);
+  bytes[20] = 1; bytes[22] = 1; u32(24, 8000); u32(28, 8000);
+  bytes[32] = 1; bytes[34] = 8; tag(36, 'data'); u32(40, bytes.length - 44);
+  for (let i = 44; i < bytes.length; i++) bytes[i] = 128 + 12 * Math.sin(i * hz * Math.PI / 4000);
+  return new File([bytes], hz + '.wav', { type: 'audio/wav' });
+}
+function slider(label, v) {
+  const el = byLabel(label);
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, String(v));
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+try {
+  const { createElement } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { DecksView } = await import('/src/components/decks/DecksView.tsx');
+  const players = [];
+  const NativeAudio = window.Audio;
+  window.Audio = function() { const p = new NativeAudio(); players.push(p); return p; };
+  createRoot(document.querySelector('#root')).render(createElement(DecksView, { library: [], resolveVideoId: async () => null }));
+  await wait(() => byLabel('Choose audio for deck B'), 'Deck UI missing');
+  for (const id of ['A', 'B']) {
+    const input = byLabel('Choose audio for deck ' + id);
+    const transfer = new DataTransfer();
+    transfer.items.add(wav(id === 'A' ? 220 : 330));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(() => !byLabel('Deck ' + id + ' pitch').disabled, 'Audio metadata failed ' + id);
+    slider('Deck ' + id + ' pitch', id === 'A' ? -8 : 8);
+    byLabel('Play deck ' + id).click();
+  }
+  const [a,b] = players;
+  await wait(() => a.currentTime > 0.3 && b.currentTime > 0.3 && !a.paused && !b.paused, 'Missing simultaneous playback');
+  if (a.playbackRate !== 0.92 || b.playbackRate !== 1.08 || a.preservesPitch) throw Error('Pitch');
+  slider('Crossfader, A to B', 1);
+  await wait(() => a.volume === 0 && b.volume === 0.8, 'Crossfade to B');
+  slider('Crossfader, A to B', 0);
+  await wait(() => b.volume === 0 && a.volume === 0.8, 'Crossfade to A');
+  byLabel('Pause deck A').click();
+  await wait(() => a.paused, 'Pause');
+  const pos = a.currentTime;
+  for (const direction of ['back','forward']) {
+    const btn = byLabel('Nudge deck A ' + direction);
+    btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+    const expected = direction === 'back' ? pos - 0.02 : pos;
+    if (Math.abs(a.currentTime - expected) > 0.002) throw Error('Nudge ' + direction);
+  }
+  byLabel('Reset deck A pitch').click();
+  if (a.playbackRate !== 1 || b.playbackRate !== 1.08) throw Error('Reset');
+  byLabel('Eject deck A').click();
+  await wait(() => !a.hasAttribute('src') && !b.paused, 'Eject isolation');
+  await report('PASS');
+} catch (error) { await report(String(error) + ' ' + error.stack); }
+</script></body></html>
