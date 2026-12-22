@@ -2,13 +2,13 @@
 
 > Current state only. Where things go:
 > - **State** (what is true now, what is deployed, what needs a human) goes in this file. Edit it in place; keep it under about 90 lines.
-> - **Plans** (backlog, decisions, roadmap, ideas) go in `FUTURE.md`.
+> - Schedule in `.planning/ROADMAP.md`, feature backlog in `FUTURE.md`.
 > - **Finished-session detail** goes in `docs/HISTORY.md`. Add a dated entry there at the end of a session, never edit or delete old ones, then replace the oldest of the three summaries below.
 
-## Current state (last updated 2026-12-05)
+## Recovery checkpoint, 2026-12-22
 
-- **Master and prod**: `origin/master` is `a4e4375` (2026-12-04): PR #24 (desktop workspace, decks, Discogs load fixes, the review-round fixes), PR #25 (CI storage fix: `execArgv: ['--no-experimental-webstorage']` in `vitest.config.ts`, and the deploy workflow uses the locked Supabase CLI) and PR #26 (`vercel.json` rewrites every path to `/`). Vercel production is READY on `a4e4375` at https://discogs-stream.vercel.app. Checked 2026-12-05 in headless Chromium: `/`, `/?demo`, `/links`, `/library` all load with no page errors and the desktop workspace shows. A plain `curl` gets Vercel's security checkpoint (403), so check the site with a browser.
-- **Branch**: `claude/check-out-jkrunj` was merged as PR #24 and restarted from master; it holds nothing unmerged except this state update.
+- GitHub lists main as default at a99f3cf (PR #27). Vercel production dpl_6ze9f8Bf7dqTqQuM9574nVsVfEEE recorded that same SHA under master. Check live refs and deployment IDs before each release.
+- R1 changes cover CI, documentation and mobile H1/H2. PR #28 preview edc2e4b passed CI (251 tests) and four HTTP route checks. The production dependency audit reported 6 moderate, 7 high and 1 critical. Review advisories before calling security work complete. The sync follow-up requires a fresh CI result. Prior test and device claims below are December 5 history only.
 - **Review round (now live)**: nine agents (3 research, 6 review) found problems in the player, track lookup, cloud saving, background verifier, decks and desktop, library data, and edge functions / workflows; all are fixed and merged (detail in `docs/HISTORY.md` 2026-12-04). A second pass (three reviewers over the fix commits) found no path where a playing video is replaced, stopped or skipped; it found edge cases in cloud load, the saver, `usePlayer`, `YouTubePlayer`, the verifier, playlists, decks, the CSV parser and the sign-in callback, all fixed (`3dbb75c`, `3bf50cc`). Checked by tests and headless Chromium only.
 - **Not applied**: the migration `supabase/migrations/20261204000000_rescan_log_service_role_only.sql`. The owner must apply it. The detailed security report is kept outside the repository.
 - **New function secret**: `DISCOGS_CALLBACK_ORIGINS` (extra allowed sign-in callback origins). The callback must be one of the app's exact origins and there is no pattern for preview deployments, so a preview needs its exact origin listed here to complete Discogs sign-in. Not set anywhere yet.
@@ -22,8 +22,8 @@
 ## Deployment facts that bite
 
 - **verify_jwt**: `invidious-audio` and `yt-dlp-audio` must stay `verify_jwt = true` (`config.toml` matches). Other functions are `false`. A bare `supabase functions deploy` would flip them, so deploy BY NAME (the `guard-bash.mjs` hook blocks the bare form).
-- **Edge functions deploy through CI**: `.github/workflows/deploy-edge-functions.yml`. A push to master touching `supabase/functions/**` deploys only the changed function directories; a manual run takes space-separated names. A `_shared` change only emits a warning. Needs the repo secret `SUPABASE_ACCESS_TOKEN`. MCP deploys from remote sessions fail with "requires approval". Workflows now have read-only permissions.
-- **Master is production**: every push to master auto-deploys the frontend on Vercel. Merging this branch ships the frontend and the eight function directories listed above.
+- **Edge functions deploy through CI**: `.github/workflows/deploy-edge-functions.yml`. A push to main touching `supabase/functions/**` deploys only the changed function directories; a manual run takes space-separated names. A `_shared` change only emits a warning. Needs the repo secret `SUPABASE_ACCESS_TOKEN`. MCP deploys from remote sessions fail with "requires approval". Workflows now have read-only permissions.
+- Confirm the Vercel production target explicitly after a merge. Never infer it from the GitHub branch name.
 - **Sign-in callback**: exact-origin match, no patterns; extra origins only through `DISCOGS_CALLBACK_ORIGINS`. The deploy workflow skips files directly under `supabase/functions/`.
 - **Migrations are not applied by CI**: apply by hand (see "Not applied").
 - **No playback in the cloud dev sandbox**: YouTube embeds answer "Video unavailable" there; playback is verified only on a real device.
@@ -33,7 +33,7 @@
 
 ## Open items needing a human
 
-- Merge `claude/check-out-jkrunj` (then watch function logs: 429/502 instead of 500 for Discogs lookups; any `track-cache ... db_error:` line names the cause; check that Discogs sign-in still completes).
+- Check sign-in and function logs after a verified release. PRs #24 through #27 already merged.
 - Apply the `rescan_log` migration.
 - Set `DISCOGS_CALLBACK_ORIGINS` to the exact origin of any preview or other local port that must sign in.
 - Decide whether "Start Listening" should start playback by itself (`FUTURE.md` I14; needs a real iPhone check).

@@ -4,7 +4,7 @@ Everything forward-looking. Current state is in `memorystate.md`; finished work 
 
 ## Now
 
-Mobile UX audit backlog (tracked in the roadmap as Phase F). A read-only audit found these; only M1 is fixed (M3 partly).
+Historical mobile UX audit backlog (tracked in the roadmap as Phase F). A read-only audit found these; recheck against current code before implementing. H1 and H2 have layout fixes pending device verification. M4 and M5 have regression cases in MobileSeekControls.test.tsx.
 
 ### HIGH
 - [ ] H1 Settings dialog cannot scroll and can become unclosable on small phones: needs a max-height and inner scroll. `src/components/SettingsDialog.tsx`, `src/components/ui/dialog.tsx`
@@ -101,10 +101,9 @@ Unverified: YouTube's terms on two overlapping embedded players; reverse playbac
 
 ## Roadmap
 
-Status as of 2026-12-04. This is the single list of everything planned, in progress or done; the sections above hold the detail for the items they are linked from. "Done" items cite the commit or date; details are in `docs/HISTORY.md`.
+Use [the release plan](.planning/ROADMAP.md) for current sequencing. R0 shipped through PRs #24 to #27. Database and device checks remain in memory. The phase catalogue below is historical where it conflicts with the release plan.
 
-**Release order** (what happens next, in order)
-1. R0 Merge `claude/check-out-jkrunj` (`bd55352`, `9719e15`, the Claude Code setup, and the 2026-12-04 review-round fixes `1624f7d`, `40e5a3a`, `9ce7751`, `96b0e31`, `206e222`, `3dbb75c`, `3bf50cc`) to master. CI then deploys `discogs-api`, `discogs-auth`, `discogs-public`, `invidious-audio`, `track-cache`, `youtube-rescan-weekly`, `youtube-search` and `yt-dlp-audio`. Before or with the merge: apply `supabase/migrations/20261204000000_rescan_log_service_role_only.sql` (not applied) and set the `DISCOGS_CALLBACK_ORIGINS` function secret with the exact origin of any preview or other local port that must sign in (there is no pattern match). After: check the function logs (`discogs-public` should log 429 / 502 instead of 500; any `track-cache ... db_error:` line names the real cause) and that Discogs sign-in still completes. None of the function changes has been deployed or run. Waiting on Carlos.
+1. R1 Verify H1 and H2 on the recovery preview.
 2. R2 Real-device checks: the playlist panel on a real iPhone (drag reorder in the editor, the facet picker with the keyboard open, a playlist played in order), then the desktop workspace and Decks on a real Mac with a trackpad and in Safari. No audible playback has been tested for Decks.
 3. Phase F, HIGH items first.
 4. Phase G: v1 exists on the iframe engine; the gaps are listed there. Pitch, nudge-by-rate and scratch wait on A6.

@@ -219,12 +219,12 @@ export function SettingsDialog({
           <Settings className="w-5 h-5" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[400px] bg-card border-border p-0 font-sans">
+      <DialogContent className="sm:max-w-[400px] bg-card border-border p-0 font-sans max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)]">
         <DialogHeader className="px-5 pt-3 pb-2 border-b border-border/50">
           <DialogTitle className="text-sm font-medium text-foreground">Settings</DialogTitle>
         </DialogHeader>
 
-        <div className="px-5 pt-4 pb-4 space-y-4">
+        <div className="px-5 pt-4 pb-4 space-y-4 min-h-0 overflow-y-auto overscroll-contain">
 
           {/* ─────────── Appearance ─────────── */}
           <section className="space-y-2.5">
@@ -367,7 +367,7 @@ export function SettingsDialog({
                 <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-muted-foreground/80 px-0.5">
                   <span>Last sync</span>
                   <span className="text-right text-foreground/70">{formatRelative(lastSyncAt)}</span>
-                  <span>Last rescan</span>
+                  <span>Last scheduled rescan</span>
                   <span className="text-right text-foreground/70">{formatRelative(lastRescanAt)}</span>
                 </div>
 
@@ -387,7 +387,7 @@ export function SettingsDialog({
                     <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
                     {isSyncing ? 'Syncing…' : 'Re-sync'}
                   </Button>
-                  <Button
+                  {onRescanNow ? <Button
                     variant="outline" size="sm"
                     className="w-full gap-1.5 text-[11px] h-8"
                     onClick={handleRescan}
@@ -395,7 +395,7 @@ export function SettingsDialog({
                   >
                     <Radar className={`w-3 h-3 ${isRescanning ? 'animate-spin' : ''}`} />
                     {isRescanning ? 'Rescanning…' : 'Rescan links'}
-                  </Button>
+                  </Button> : <span className="self-center text-xs text-muted-foreground">Links refresh weekly</span>}
                 </div>
               </div>
             ) : (

@@ -3,7 +3,7 @@ name: Deploy edge functions
 # Lets edge functions ship without a local Supabase CLI.
 #
 # Triggers:
-#   - push to master touching supabase/functions/** -> deploys ONLY the
+#   - push to main touching supabase/functions/** -> deploys ONLY the
 #     function directories that actually changed in that push
 #   - manual run -> deploys the space-separated names you type
 #
@@ -11,7 +11,7 @@ name: Deploy edge functions
 
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - 'supabase/functions/**'
   workflow_dispatch:
@@ -31,6 +31,7 @@ env:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

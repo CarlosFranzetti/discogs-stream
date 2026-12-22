@@ -49,7 +49,7 @@ function setup(opts: {
   const softDeletes = () => calls
     .filter((c) => c.action === 'soft_delete_releases' || c.action === 'soft_delete_source_releases')
     .map((c) => ({ kind: c.action === 'soft_delete_releases' ? 'all' : 'scoped', ...c.params }));
-  return { deps, softDeletes };
+  return { deps, softDeletes, calls };
 }
 
 beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
@@ -62,6 +62,7 @@ describe('runDiscogsSync reconcile', () => {
     });
     const res = await runDiscogsSync(deps);
     expect(res.ok).toBe(true);
+    expect(res.failedSource).toBeUndefined();
     expect(softDeletes()).toEqual([{ kind: 'scoped', release_ids: [5], source: 'wantlist' }]);
     expect(res.softDeleted).toBe(1);
   });
@@ -125,11 +126,36 @@ describe('runDiscogsSync reconcile', () => {
     }));
     const res = await runDiscogsSync(deps);
     expect(res.ok).toBe(true);
+    expect(res.failedSource).toBe('wantlist');
     expect(softDeletes()).toEqual([]);
   });
 });
 
 describe('runDiscogsSync upserts', () => {
+  it('keeps the old source and last successful sync time if the destination write fails', async () => {
+    const { deps, softDeletes, calls } = setup({
+      collection: [4], wantlist: [], existing: [row('wantlist', 4)],
+      upsert: async () => { throw new Error('write failed'); },
+    });
+    expect((await runDiscogsSync(deps)).failedRows).toBe(1);
+    expect(softDeletes()).toEqual([]);
+    expect(calls.some(c => c.action === 'stamp_sync')).toBe(false);
+  });
+
+  it('treats a missing list as incomplete, even on HTTP 200', async () => {
+    const { deps, softDeletes, calls } = setup({
+      collection: [], wantlist: [], existing: [row('collection', 5)],
+    });
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (JSON.parse(String(init.body)).action === 'collection_full') return new Response('{}');
+      return original(url, init);
+    }));
+    expect((await runDiscogsSync(deps)).failedSource).toBe('collection');
+    expect(softDeletes()).toEqual([]);
+    expect(calls.some(c => c.action === 'stamp_sync')).toBe(false);
+  });
+
   it('reports a failing chunk in failedRows and keeps going', async () => {
     const ids = Array.from({ length: 150 }, (_, i) => i + 1); // 2 chunks of 100 + 50
     let n = 0;

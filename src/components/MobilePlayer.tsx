@@ -1742,7 +1742,7 @@ export function MobilePlayer() {
   // Loading states
   if (isAuthenticating) {
     return (
-      <div className="flex flex-col items-center justify-center h-screen bg-background gap-4">
+      <div className="flex flex-col items-center justify-center h-screen supports-[height:100dvh]:h-dvh bg-background gap-4">
         <Loader2 className="w-12 h-12 animate-spin text-primary" />
         <p className="text-muted-foreground">Connecting to Discogs...</p>
       </div>
@@ -1751,7 +1751,7 @@ export function MobilePlayer() {
 
   if (isAuthenticated && isLoadingData && discogsTracks.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-screen bg-background gap-4">
+      <div className="flex flex-col items-center justify-center h-screen supports-[height:100dvh]:h-dvh bg-background gap-4">
         <Loader2 className="w-12 h-12 animate-spin text-primary" />
         <p className="text-muted-foreground">Loading your collection from Discogs...</p>
       </div>
@@ -1810,7 +1810,7 @@ export function MobilePlayer() {
   // Main player view
   return (
     <div
-      className="flex flex-col lg:flex-row h-screen bg-background overflow-hidden"
+      className="flex flex-col lg:flex-row h-screen supports-[height:100dvh]:h-dvh bg-background overflow-hidden"
       data-desktop-workspace={workspaceVisible ? '' : undefined}
     >
       <div
@@ -1875,7 +1875,6 @@ export function MobilePlayer() {
             lastRescanAt={discogsSync.lastRescanAt}
             syncError={discogsSync.error}
             onSyncNow={discogsSync.syncNow}
-            onRescanNow={discogsSync.rescanNow}
             onReloadCollection={() => reloadSource('collection')}
             onReloadWantlist={() => reloadSource('wantlist')}
           />
@@ -1917,7 +1916,7 @@ export function MobilePlayer() {
       )}
 
       {/* Main content */}
-      <main className="flex-1 flex flex-col px-3 sm:px-4 pt-8 pb-2 overflow-hidden min-h-0">
+      <main className="flex-1 flex flex-col px-3 sm:px-4 pt-8 pb-2 overflow-y-auto overscroll-contain min-h-0">
         {/* Album cover — width-only clamp + aspect-ratio:1 so Safari always derives
              height from width in a single layout pass, preventing oval distortion.
              data-vinyl-container activates the Safari max-size guard in index.css  */}
