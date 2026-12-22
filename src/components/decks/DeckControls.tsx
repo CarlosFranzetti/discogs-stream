@@ -35,7 +35,11 @@ export function HoldButton({
     if (timer.current) clearInterval(timer.current);
     timer.current = null;
   }, []);
-  useEffect(() => stop, [stop]);
+  useEffect(() => {
+    window.addEventListener('blur', stop);
+    return () => { window.removeEventListener('blur', stop); stop(); };
+  }, [stop]);
+  useEffect(() => { if (disabled) stop(); }, [disabled, stop]);
   const start = (e: PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
     stop();
@@ -50,6 +54,8 @@ export function HoldButton({
       disabled={disabled}
       className={BTN}
       onPointerDown={start}
+      onBlur={stop}
+      onLostPointerCapture={stop}
       onPointerUp={stop}
       onPointerLeave={stop}
       onPointerCancel={stop}

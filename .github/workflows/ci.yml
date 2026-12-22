@@ -48,3 +48,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Check dual audio playback in Chrome
+        run: node scripts/check-decks.mjs

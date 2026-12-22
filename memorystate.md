@@ -7,6 +7,8 @@
 
 ## Recovery checkpoint, 2026-12-22
 
+- Desktop priority after PR #30 (90ab46a, 258 tests). Local files use per-deck audio elements, independent ±8% pitch, cue, seek nudging and the existing mixer. Check the deck PR for release evidence. Physical audio checks remain open. No file upload or library sync for local audio.
+
 - Last verified release at R2 start: main 91f9552 (PR #28), Vercel production dpl_7L6V345jjS5faDnP42qVXV8dPJAR. Preview and production each passed four HTTP route checks. Main CI 51188798696 passed 253 tests, type checking and build. Lint had 12 warnings. The production audit reported 6 moderate, 7 high and 1 critical. Track these separately.
 - R2 starts with M2 and M8. Test pull-to-refresh containment and restored themes on iOS, then check playlist ordering, keyboard and remaining touch targets. Use the latest PR and live deployment metadata to resume. Notes below predate this checkpoint.
 - **Review round (now live)**: nine agents (3 research, 6 review) found problems in the player, track lookup, cloud saving, background verifier, decks and desktop, library data, and edge functions / workflows; all are fixed and merged (detail in `docs/HISTORY.md` 2026-12-04). A second pass (three reviewers over the fix commits) found no path where a playing video is replaced, stopped or skipped; it found edge cases in cloud load, the saver, `usePlayer`, `YouTubePlayer`, the verifier, playlists, decks, the CSV parser and the sign-in callback, all fixed (`3dbb75c`, `3bf50cc`). Checked by tests and headless Chromium only.

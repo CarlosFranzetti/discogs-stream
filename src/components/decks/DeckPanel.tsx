@@ -1,16 +1,17 @@
 import { useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react';
-import { Lock, Minus, Pause, Play, Plus } from 'lucide-react';
+import { Minus, Pause, Play, Plus } from 'lucide-react';
 import { BTN, EjectIcon, HoldButton } from './DeckControls';
 import { Platter } from './Platter';
-import type { DeckApi, DeckId, DeckState } from './useDeck';
+import type { FileDeck, HybridApi } from './useHybridDeck';
+import type { DeckId, DeckState } from './useDeck';
 import { formatClock } from '@/lib/mixer';
 import { getTrackDragData, hasTrackDragData } from '@/lib/dnd';
 
 export interface DeckPanelProps {
   id: DeckId;
-  state: DeckState;
-  api: DeckApi;
+  state: DeckState | FileDeck;
+  api: HybridApi;
   onDropTrackId?: (trackId: string) => void;
   mirrored?: boolean;
   /** Inline, non-blocking message for this deck (for example why a load was refused). */
@@ -19,11 +20,10 @@ export interface DeckPanelProps {
   active?: boolean;
 }
 
-const PITCH_REASON =
-  "YouTube's player only allows fixed speeds. Pitch and true scratch need a direct audio stream, which is not available yet.";
-const NUDGE_STEP = 0.2;
+const PITCH_REASON = 'Load a local audio file to use continuous pitch. YouTube only offers fixed speeds.';
 
 function statusLine(state: DeckState): { text: string; error: boolean } | null {
+  if (state.status === 'paused' && state.error) return { text: state.error, error: true };
   switch (state.status) {
     case 'resolving':
       return { text: 'Finding stream…', error: false };
@@ -37,12 +37,16 @@ function statusLine(state: DeckState): { text: string; error: boolean } | null {
 }
 
 export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, notice = null, active = true }: DeckPanelProps) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const local = 'pitch' in state;
+  const pitch = 'pitch' in state ? state.pitch : 0;
+  const nudgeStep = local ? 0.02 : 0.2;
   const [dragOver, setDragOver] = useState(false);
   const scrubStartRef = useRef(0);
   const { status, track, time, duration, cue, retryable } = state;
 
   const empty = status === 'empty' || status === 'resolving';
-  const inactive = empty || status === 'error';
+  const inactive = empty || status === 'error' || (local && status === 'loading');
   const playing = status === 'playing';
   const line = statusLine(state);
   const cover =
@@ -51,7 +55,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
   const cuePct = duration > 0 ? Math.min(100, Math.max(0, (cue / duration) * 100)) : 0;
 
   const onDragOver = (e: DragEvent<HTMLElement>) => {
-    if (!hasTrackDragData(e)) return;
+    if (!hasTrackDragData(e) && !e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
     setDragOver(true);
@@ -62,6 +66,12 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
   };
   const onDrop = (e: DragEvent<HTMLElement>) => {
     setDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      e.preventDefault();
+      if (api.canLoad()) api.loadFile(file);
+      return;
+    }
     const trackId = getTrackDragData(e);
     if (!trackId) return;
     e.preventDefault();
@@ -151,6 +161,18 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
             </p>
           )}
         </div>
+        <input ref={fileInput} type="file" accept="audio/*,.flac,.aiff,.wav,.m4a" hidden
+          aria-label={`Choose audio for deck ${id}`}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) api.loadFile(file);
+            e.target.value = '';
+          }}
+        />
+        <button type="button" className={BTN} disabled={playing}
+          title="Load audio from this device. Files stay in this tab."
+          aria-label={`Open local audio on deck ${id}`}
+          onClick={() => fileInput.current?.click()}>File</button>
       </header>
 
       <div className={`flex items-center justify-center gap-3 ${mirrored ? 'flex-row-reverse' : ''}`}>
@@ -166,26 +188,24 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
           onScrubEnd={(delta) => api.seek(scrubStartRef.current + delta)}
           onNudge={api.nudge}
         />
-        <div
-          className="flex w-12 shrink-0 flex-col items-center gap-1 opacity-60"
-          title={PITCH_REASON}
-          aria-label="Pitch fader, locked"
-        >
-          <input
-            type="range"
-            min={-8}
-            max={8}
-            step={0.1}
-            value={0}
-            disabled
-            readOnly
-            aria-label={`Deck ${id} pitch, locked`}
-            className="h-28 w-4 cursor-not-allowed accent-primary"
-            style={{ writingMode: 'vertical-lr', direction: 'rtl' }}
+        <div className="flex w-14 shrink-0 flex-col items-center gap-1"
+          title={local ? 'Pitch in percent. Double-click to reset.' : PITCH_REASON}>
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Pitch</span>
+          <input type="range" min={-8} max={8} step={0.1} value={pitch}
+            disabled={!local || inactive}
+            aria-label={`Deck ${id} pitch`} aria-valuetext={`${pitch.toFixed(1)} percent`}
+            className="h-28 w-6 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-40"
+            style={{ writingMode: 'vertical-lr', direction: 'ltr' }}
+            onChange={e => api.setPitch(e.currentTarget.valueAsNumber)}
+            onDoubleClick={() => api.setPitch(0)}
           />
-          <span className="text-[10px] tabular-nums text-muted-foreground">0%</span>
-          <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-          <span className="text-center text-[10px] leading-tight text-muted-foreground">Pitch locked</span>
+          <output className="font-mono text-xs tabular-nums text-primary">
+            {pitch > 0 ? '+' : ''}{pitch.toFixed(1)}%
+          </output>
+          {local ? (
+            <button type="button" className="rounded border border-border px-2 py-1 text-xs hover:bg-muted"
+              aria-label={`Reset deck ${id} pitch`} onClick={() => api.setPitch(0)}>Zero</button>
+          ) : <span className="text-center text-[10px] text-muted-foreground">Files only</span>}
         </div>
       </div>
 
@@ -239,10 +259,10 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
         >
           {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
         </button>
-        <HoldButton label={`Nudge deck ${id} back`} disabled={inactive} onStep={() => api.nudge(-NUDGE_STEP)}>
+        <HoldButton label={`Nudge deck ${id} back`} disabled={inactive || !active} onStep={() => api.nudge(-nudgeStep)}>
           <Minus className="h-4 w-4" />
         </HoldButton>
-        <HoldButton label={`Nudge deck ${id} forward`} disabled={inactive} onStep={() => api.nudge(NUDGE_STEP)}>
+        <HoldButton label={`Nudge deck ${id} forward`} disabled={inactive || !active} onStep={() => api.nudge(nudgeStep)}>
           <Plus className="h-4 w-4" />
         </HoldButton>
         <button

@@ -11,3 +11,7 @@ Estimates start December 22, 2026. Move dates if validation takes longer. [Backl
 | Dec 28 | R5. Repeat release checks and verify both deployments, including deep links. | Commit IDs, CI, device matrix, rollback target and remaining decisions recorded in history |
 
 Complete this recovery milestone when each exit has evidence. Keep unverified items open. The ideas list requires separate prioritization. The [May plan](../docs/archive/2026-05-roadmap.md) explains earlier phases.
+
+## Desktop priority, December 22
+
+In Decks at 1024px or wider, open two local audio files with File or drag each onto a deck. Test independent play, cue, crossfade, master and channel levels. Move each pitch slider from -8% to +8% in 0.1% steps. Zero restores normal speed. Nudge with minus or plus (20 ms per local tap, repeat on hold). Verify no interruption on failed replacement or when hiding the workspace. Check Mac Safari and Chrome with audible output. Check YouTube fallback separately, with pitch visibly unavailable and seek nudges retained.

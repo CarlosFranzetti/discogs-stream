@@ -347,3 +347,7 @@ PR #28 follow-up protects old rows when a list response or save fails, keeps the
 ## 2026-12-22 | R2 mobile startup
 
 PR #28 landed at 91f9552. Main CI passed 253 tests and Vercel served the merged production build. R2 applies the saved theme before React mounts and contains vertical overscroll. Tests cover legacy theme names, invalid input and blocked browser storage. Physical iOS checks remain open.
+
+## 2026-12-22 | Desktop file decks
+
+Added independent local audio playback, ±8% pitch, 20 ms nudges and volume routing. Blob URLs are limited to media in the CSP and released on replacement or disposal. Library streaming remains separate. Mock transport tests do not establish real audio quality.

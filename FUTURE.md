@@ -62,14 +62,14 @@ Consequence: the `<audio>` engine never engages, the pitch fader stays inactive,
 
 ## Decks mode (desktop)
 
-Requested by Carlos on 2026-11-21. v1 built 2026-11-30 on the YouTube iframe engine (commit `9719e15`, not merged); see Phase G for what exists and what is missing.
+The desktop workspace includes library streams and a local-file transport. Each File button opens audio on this device. Local pitch and nudging are independent of online resolvers.
 
 - Desktop-only mode with two turntables and a mixer.
 - Per-deck pitch.
 - Touch, nudge and scratch on the platter.
 - A vinyl-mode interface, driven by the trackpad.
 
-Constraint: the YouTube IFrame API's `setPlaybackRate` rounds an unsupported rate "to the nearest supported value in the direction of 1", so a +/-8% vinyl pitch is impossible on the iframe engine. Consequence: real pitch, nudge and scratch need the direct `<audio>` engine (`playbackRate` with `preservesPitch=false`), which today depends on `invidious-audio` resolving a stream (see "Verify direct audio in production"). A track with no direct stream cannot be pitched on a deck. Whether two simultaneous `<audio>` elements work on the target browsers is unverified.
+YouTube exposes fixed rates. Use local files for continuous pitch. Audibly verify both decks on macOS before closing G4.
 
 Architecture, from [docs/research/decks.md](docs/research/decks.md):
 
@@ -106,7 +106,7 @@ Use [the release plan](.planning/ROADMAP.md) for current sequencing. R0 shipped 
 1. R1 Verify H1 and H2 on the recovery preview.
 2. R2 Real-device checks: the playlist panel on a real iPhone (drag reorder in the editor, the facet picker with the keyboard open, a playlist played in order), then the desktop workspace and Decks on a real Mac with a trackpad and in Safari. No audible playback has been tested for Decks.
 3. Phase F, HIGH items first.
-4. Phase G: v1 exists on the iframe engine; the gaps are listed there. Pitch, nudge-by-rate and scratch wait on A6.
+4. Phase G: v1 exists on the iframe engine; the gaps are listed there. Stream pitch and scratch still depend on a compatible source.
 5. Sync and install: B9, M7 / D3, then B5.
 
 Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; CI deployed `invidious-audio` and `yt-dlp-audio` v9). R3 answered 2026-11-30: direct audio does not work in production (see "Direct audio in production"); the gate for G4 failed.
@@ -187,7 +187,7 @@ Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; C
 - [x] G1 Gate: direct audio proven in production. Answered 2026-11-30: the gate failed (see "Direct audio in production"). G4 is blocked; v1 ships on the iframe engine.
 - [~] G2 Two decks, started in v1 (`9719e15`, not merged), on the iframe engine only: `src/components/decks/` (`DecksView`, `DeckPanel`, `DeckControls`, `Platter`, `Mixer`, `useDeck`), `src/lib/mixer.ts` (15 tests), `src/lib/youtubeApi.ts`. Each deck has its own hidden YouTube player; load with the A / B buttons on library rows, by clicking a row (first free deck) or by dragging a row onto a deck; cue, play / pause, nudge buttons, eject; on an unplayable video (embedding disabled, removed) a deck tries up to two other uploads before showing an error. There is no `<audio>` deck. Not verified: two streams playing at once, the fallback to another upload.
 - [~] G3 Mixer and layout, started in v1: channel faders, master, crossfader with Smooth (constant power) and Cut curves; keys Q / P play, A / L cue. Entering Decks pauses the single player, hides its column and turns its transport keys off. This is a mode of the desktop workspace, not a `/decks` route. Mixer volume reached the deck's video element in headless Chromium (0.57 = master 0.8 × centre crossfade). Vertical faders in Safari are a known doubt.
-- [ ] G4 Per-deck pitch fader (±8% / ±16%). Blocked on A6. The fader is drawn but locked, with the reason shown.
+- [ ] G4 Local ±8% pitch and 20 ms nudges implemented. Confirm on Mac speakers and trackpad.
 - [~] G5 Vinyl interface, started in v1: platter turns at 33⅓ rpm with a position marker; click-drag on the platter top scrubs (seeks on release); two-finger scroll on the rim nudges by small seeks. Not tried on a real trackpad. Missing: real scratch, nudge by rate.
 - [ ] G6 v2, only if streams can be fetched with CORS (needs A6 first): decoded audio for real scratch, 3-band EQ / filter, BPM detection for beat-matching.
 - [ ] G7 Open question: YouTube's terms on two overlapping embedded players; reverse playback outside Safari.
