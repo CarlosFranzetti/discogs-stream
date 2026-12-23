@@ -17,6 +17,7 @@ export type DeckStatus =
 export interface DeckState {
   /** Only the provider's CUED event can confirm a staged source switch. */
   cueConfirmed?: boolean;
+  speed?: { current: number; available: number[] };
   track: Track | null;
   videoId: string | null;
   status: DeckStatus;
@@ -58,6 +59,8 @@ interface PlayerMethods {
   stopVideo?: () => void;
   seekTo?: (seconds: number, allowSeekAhead: boolean) => void;
   getCurrentTime?: () => number;
+  getPlaybackRate?: () => number;
+  getAvailablePlaybackRates?: () => number[];
   getVideoUrl?: () => string;
   getDuration?: () => number;
   setVolume?: (volume: number) => void;
@@ -66,6 +69,7 @@ interface PlayerMethods {
 }
 
 const EMPTY_STATE: DeckState = {
+  speed: undefined,
   track: null,
   videoId: null,
   status: 'empty',
@@ -191,13 +195,31 @@ export function useDeck(options: {
   }, []);
   useEffect(() => clearPlayRequest, [clearPlayRequest]);
 
+  // Rate metadata is optional and belongs only to the current upload.
+  const readSpeed = useCallback((): DeckState['speed'] => {
+    const player = readyPlayerRef.current;
+    const id = stateRef.current.videoId;
+    if (!player || !id || id !== cuedIdRef.current) return;
+    try {
+      const url = player.getVideoUrl?.();
+      if (!url || new URL(url).searchParams.get('v') !== id) return;
+      const current = player.getPlaybackRate?.();
+      if (!current || !Number.isFinite(current) || current <= 0) return;
+      const rates = player.getAvailablePlaybackRates?.();
+      const available = Array.isArray(rates) ? rates.filter(n => Number.isFinite(n) && n > 0) : [];
+      return { current, available };
+    } catch {
+      return;
+    }
+  }, []);
+
   const onPlayerState = useCallback(
     (code: number) => {
       const current = stateRef.current.status;
       if (current === 'empty' || current === 'resolving' || current === 'error') return;
       if (code === 1) {
         clearPlayRequest();
-        if (!pausedSeekRef.current) update({ status: 'playing', error: null });
+        if (!pausedSeekRef.current) update({ status: 'playing', error: null, speed: readSpeed() });
       } else if (code === 2) {
         clearPlayRequest();
         pausedSeekRef.current = false;
@@ -218,11 +240,11 @@ export function useDeck(options: {
         } catch {
           return;
         }
-        update({ status: 'ready', cueConfirmed: true });
+        update({ status: 'ready', cueConfirmed: true, speed: readSpeed() });
       }
       readNow();
     },
-    [update, readNow, clearPlayRequest],
+    [update, readNow, clearPlayRequest, readSpeed],
   );
 
   const clearPlayerTimeout = useCallback(() => {
@@ -270,6 +292,11 @@ export function useDeck(options: {
               readyPlayerRef.current = p;
               resolve(p);
             },
+            onPlaybackRateChange: () => {
+              const { status } = stateRef.current;
+              if (status === 'playing' || status === 'paused' || status === 'ready')
+                update({ speed: readSpeed() });
+            },
             onStateChange: (event) => onPlayerState(event.data),
             onError: (event) => {
               const s = stateRef.current;
@@ -287,7 +314,7 @@ export function useDeck(options: {
                 retriedIdRef.current = s.videoId;
                 const p = readyPlayerRef.current;
                 if (p && typeof p.cueVideoById === 'function') {
-                  update({ status: 'loading', cueConfirmed: false });
+                  update({ status: 'loading', cueConfirmed: false, speed: undefined });
                   p.cueVideoById(s.videoId);
                   return;
                 }
@@ -298,7 +325,7 @@ export function useDeck(options: {
                 void cueRef.current(s.track, tokenRef.current);
                 return;
               }
-              update({ status: 'error', error: errorMessage(event.data) });
+              update({ status: 'error', speed: undefined, error: errorMessage(event.data) });
             },
           },
         });
@@ -321,14 +348,14 @@ export function useDeck(options: {
       });
       return promise;
     },
-    [onPlayerState, update, clearPlayerTimeout],
+    [onPlayerState, update, clearPlayerTimeout, readSpeed],
   );
 
   /** Resolve a video for `track` (skipping ones already found unplayable) and cue it. */
   const cue = useCallback(
     async (track: Track, token: number) => {
       const failed = failedIdsRef.current;
-      update({ status: 'resolving', error: null, retryable: false });
+      update({ status: 'resolving', speed: undefined, error: null, retryable: false });
 
       let videoId: string | null = track.youtubeId && !failed.includes(track.youtubeId) ? track.youtubeId : null;
       if (!videoId) {
@@ -346,7 +373,7 @@ export function useDeck(options: {
         });
         return;
       }
-      update({ videoId, status: 'loading', cueConfirmed: false });
+      update({ videoId, status: 'loading', cueConfirmed: false, speed: undefined });
 
       try {
         const yt = await loadYouTubeApi();
