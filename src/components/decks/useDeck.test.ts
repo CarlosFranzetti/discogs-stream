@@ -20,6 +20,7 @@ class FakePlayer {
     this.time = t;
   });
   getCurrentTime = () => this.time;
+  getVideoUrl = () => 'https://www.youtube.com/watch?v=vid1';
   getDuration = () => this.duration;
   setVolume = vi.fn();
   unMute = vi.fn();
@@ -58,6 +59,16 @@ beforeEach(() => {
 });
 
 describe('useDeck', () => {
+  it('keeps live-load protection when a late CUED follows Play', async () => {
+    const { hook, p } = await setup();
+    act(() => p.emit(5));
+    act(() => hook.result.current[1].play());
+    act(() => { p.emit(1); p.emit(5); });
+    expect(hook.result.current[0].status).toBe('playing');
+    expect(hook.result.current[1].canLoad()).toBe(false);
+    hook.unmount();
+  });
+
   it('reads the real duration, not the Discogs one', async () => {
     const { hook, p } = await setup();
     act(() => p.emit(5));

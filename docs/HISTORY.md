@@ -371,3 +371,9 @@ Keep a paused local track and its cue, pitch and mixer routing while testing the
 Keep the paused local deck until the provider reports CUED (5). A timer alone cannot confirm a stream. Abort on Play, split monitoring, a new selection, eject or timeout. A cued video may still fail later during playback. Continuous pitch stays local. Tests simulate the iframe and failed lookup separately from browser WAV playback.
 
 Reference: [YouTube player events and playback rates](https://developers.google.com/youtube/iframe_api_reference).
+
+### 2026-12-23 | Library cue identity
+
+A CUED state number alone cannot identify a replacement. Match the current video's URL parameter to the requested ID before releasing local audio. Ignore late CUED during playback. Missing or malformed URLs leave the original file protected by the existing timeout. Parse in memory only, with no fetch or URL logging. Regression cases simulate successive library selections and late events. They cannot establish real provider playback or output isolation.
+
+[YouTube IFrame API](https://developers.google.com/youtube/iframe_api_reference) documents getVideoUrl and per-video getAvailablePlaybackRates. Keep continuous pitch local. A suggested provider rate does not verify the resulting speed.
