@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-23
 
-- PR #35 shipped at 1251808 with 270 tests. Follow-up checks the loaded video ID before releasing the file and ignores late CUED during playback. See the release PR for CI and deployment evidence. Live provider speeds, Mac Safari and physical isolation remain open.
+- PR #36 shipped at ff492b3 with 272 tests. Follow-up reads back browser speed and tests generated WAV output frequencies through live reset. See the release PR for results. Live provider rates, Mac Safari and physical monitoring remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

@@ -222,3 +222,22 @@ it.each(['play', 'split', 'timeout'])('cancels a pending stream on %s and ignore
   expect(revoke).not.toHaveBeenCalled();
   unmount();
 });
+
+it('keeps playing and displays the accepted speed if the browser limits pitch', () => {
+  const { api, player, result, unmount } = deck();
+  let rate = 1;
+  Object.defineProperty(player, 'playbackRate', {
+    get: () => rate,
+    set: (value: number) => {
+      if (value < 1) throw new DOMException('Unsupported', 'NotSupportedError');
+      rate = Math.min(value, 1.05);
+    },
+  });
+  act(() => { api.play(); api.setPitch(8); });
+  expect(result.current[0]).toMatchObject({ pitch: 5, error: expect.stringContaining('speed') });
+  act(() => api.setPitch(-8));
+  expect(result.current[0]).toMatchObject({ pitch: 5, status: 'playing', error: expect.stringContaining('speed') });
+  act(() => api.setPitch(0));
+  expect(result.current[0]).toMatchObject({ pitch: 0, status: 'playing', error: null });
+  unmount();
+});
