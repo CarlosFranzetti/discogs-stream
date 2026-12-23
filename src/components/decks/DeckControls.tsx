@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 
 const NUDGE_REPEAT_MS = 120;
@@ -19,11 +19,13 @@ export function HoldButton({
   label,
   disabled,
   onStep,
+  track,
   children,
 }: {
   label: string;
   disabled: boolean;
   onStep: () => void;
+  track: object | null;
   children: ReactNode;
 }) {
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -45,7 +47,8 @@ export function HoldButton({
       stop();
     };
   }, [stop]);
-  useEffect(() => { if (disabled) stop(); }, [disabled, stop]);
+  // A held nudge belongs to one loaded track, even on same-name file swaps.
+  useLayoutEffect(() => stop, [disabled, track, stop]);
   const start = (e: PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
     stop();

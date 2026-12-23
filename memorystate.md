@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-23
 
-- PR #38 shipped at 4f477ab with 275 tests. Follow-up displays per-video provider speed. See release PR for evidence. Live iframe rates, Mac controls and physical audio remain open.
+- PR #39 shipped at 1364967 with 277 tests. Follow-up stops held nudges across track changes and checks both headphone cue levels in Chrome. See release PR for results. Live provider, Mac controls and physical output remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

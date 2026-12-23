@@ -161,6 +161,17 @@ try {
   await wait(() => al() > 0.06 && ar() < 0.0001 && bl() < 0.0001 && br() > 0.015, 'Isolated pre-fader cue');
   slider('Master volume', 0);
   await wait(() => al() < 0.0001 && br() > 0.015, 'Cue survives master mute');
+  slider('Headphone volume', 0.5);
+  await wait(() => br() > 0.04 && br() < 0.055 && bl() < 0.0001 && al() < 0.0001, 'Half-level B cue');
+  byLabel('Monitor deck A').click();
+  await wait(() => ar() > 0.04 && ar() < 0.055 && br() < 0.0001 && al() < 0.0001 && bl() < 0.0001,
+    'Switch cue to A without master bleed');
+  slider('Channel A volume', 0);
+  slider('Headphone volume', 0.25);
+  await wait(() => ar() > 0.019 && ar() < 0.028 && br() < 0.0001, 'Quarter-level pre-fader A cue');
+  slider('Channel A volume', 1);
+  byLabel('Monitor deck B').click();
+  await wait(() => ar() < 0.0001 && br() > 0.015, 'Switch back to B');
   slider('Headphone volume', 0);
   await wait(() => br() < 0.0001, 'Headphone volume');
   byLabel('Pause deck A').click();
@@ -230,8 +241,14 @@ try {
   await wait(() => !a.hasAttribute('src') && !b.paused, 'Eject isolation');
   replaceA(wav(440));
   await wait(() => !byLabel('Deck A pitch').disabled, 'Reload after eject');
+  const heldNudge = byLabel('Nudge deck A forward');
+  heldNudge.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+  await wait(() => players.at(-1).currentTime >= 0.039, 'Held nudge did not repeat');
   replaceA(wav(550));
   await wait(() => document.body.textContent.includes('550.wav'), 'Valid replacement');
+  await new Promise(resolve => setTimeout(resolve, 350));
+  if (players.at(-1).currentTime > 0.002 || b.paused) throw Error('Held nudge crossed replacement');
+  heldNudge.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
   byLabel('Play deck A').click();
   await wait(() => players.at(-1).currentTime > 0.05 && !b.paused, 'Replacement playback');
   const last = players.at(-1);
