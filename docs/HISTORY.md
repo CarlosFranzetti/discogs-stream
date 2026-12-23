@@ -395,3 +395,9 @@ Check the element's paused flag before allowing a local load, library switch or 
 Replace the misleading 0.0% on streams with read-only player feedback. Check the video ID before reading getPlaybackRate and getAvailablePlaybackRates on cue, play and rate changes. Hover the speed column for reported options. No requested speed changes, extraction, persistence or new requests. Tests simulate iframe events. Verify rates with live supported uploads separately.
 
 [YouTube IFrame API playback rates](https://developers.google.com/youtube/iframe_api_reference#Playback_rate)
+
+### 2026-12-23 | Held nudge and split cue
+
+Stop the pointer repeat timer on track identity or disabled state changes before paint. A decoded local replacement may go directly from ready to ready. Hold forward through a 440 to 550 Hz file swap and check that the replacement stays at zero for 350 ms while B plays. Measure both cue paths at half level, then A at quarter level with channel and master muted. Check the unselected path for leakage. These are browser graph tests only.
+
+[React layout cleanup](https://react.dev/reference/react/useLayoutEffect) and [W3C channel merger](https://www.w3.org/TR/webaudio-1.0/#ChannelMergerNode)

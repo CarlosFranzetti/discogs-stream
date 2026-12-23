@@ -266,10 +266,10 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
         >
           {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
         </button>
-        <HoldButton label={`Nudge deck ${id} back`} disabled={inactive || !active} onStep={() => api.nudge(-nudgeStep)}>
+        <HoldButton track={state.track} label={`Nudge deck ${id} back`} disabled={inactive || !active} onStep={() => api.nudge(-nudgeStep)}>
           <Minus className="h-4 w-4" />
         </HoldButton>
-        <HoldButton label={`Nudge deck ${id} forward`} disabled={inactive || !active} onStep={() => api.nudge(nudgeStep)}>
+        <HoldButton track={state.track} label={`Nudge deck ${id} forward`} disabled={inactive || !active} onStep={() => api.nudge(nudgeStep)}>
           <Plus className="h-4 w-4" />
         </HoldButton>
         <button
