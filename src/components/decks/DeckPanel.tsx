@@ -23,7 +23,7 @@ export interface DeckPanelProps {
 const PITCH_REASON = 'Load a local audio file to use continuous pitch. YouTube only offers fixed speeds.';
 
 function statusLine(state: DeckState): { text: string; error: boolean } | null {
-  if (state.status === 'paused' && state.error) return { text: state.error, error: true };
+  if ((state.status === 'paused' || state.status === 'ready' || state.status === 'ended') && state.error) return { text: state.error, error: true };
   switch (state.status) {
     case 'resolving':
       return { text: 'Finding stream…', error: false };

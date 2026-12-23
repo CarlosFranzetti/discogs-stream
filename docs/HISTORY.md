@@ -361,3 +361,7 @@ Added High, Mid and Low controls per local file with independent channel volume.
 Local Play during held Cue now keeps playback running through release, matching the library controls. Release temporary previews and held nudges on focus loss or hidden tabs. Browser coverage includes a simulated window blur, simultaneous local tracks and reachable controls in a 1024 by 460 workspace. Library tests use a fake player. Hardware, Safari and live provider playback remain open.
 
 References: [document visibility](https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event) and [video-specific playback rates](https://developers.google.com/youtube/iframe_api_reference#Playback_rate). Keep continuous pitch restricted to local tracks.
+
+## 2026-12-22 | Local deck replacement
+
+Keep a paused local track and its cue, pitch and mixer routing while testing the replacement. Play, eject, another selection or teardown cancels a pending swap. Object URLs stay local and are released on cancellation. Browser tests use generated WAV data and a corrupt file. See [MDN canplay](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/canplay_event) for the playback readiness signal. A successful start cannot guarantee decoding of the entire file.

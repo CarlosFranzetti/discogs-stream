@@ -11,6 +11,7 @@ class FakeAudio {
   volume = 1;
   playbackRate = 1;
   preservesPitch = true;
+  oncanplay = () => {};
   onloadedmetadata = () => {};
   onerror = () => {};
   pause = vi.fn();
@@ -93,9 +94,9 @@ it('protects live audio, returns to cue and releases object URLs', () => {
 
 it('ignores stale metadata and errors after replacing a paused track', () => {
   const { api, player, result, unmount } = deck();
-  act(() => { api.loadFile(new File([], 'next.wav')); player.onerror(); player.onloadedmetadata(); });
-  expect(result.current[0].status).toBe('loading');
-  act(() => players[1].onloadedmetadata());
+  act(() => api.loadFile(new File([], 'next.wav')));
+  expect(result.current[0].track?.title).toBe('a.wav');
+  act(() => { players[1].oncanplay(); player.onerror(); player.onloadedmetadata(); });
   expect(result.current[0].track?.title).toBe('next.wav');
   unmount();
   expect(revoke).toHaveBeenCalledTimes(2);
@@ -111,5 +112,31 @@ it('commits a held cue with play and protects the running deck after release', (
   expect(api.canLoad()).toBe(false);
   act(() => api.toggle());
   expect(result.current[0].status).toBe('paused');
+  unmount();
+});
+
+it('retains cue, pitch and position when a replacement fails', () => {
+  const { api, result, unmount } = deck();
+  act(() => { api.seek(9); api.cuePress(); api.seek(12); api.setPitch(-3); });
+  act(() => { api.loadFile(new File([], 'broken.wav')); players[1].onerror(); });
+  expect(result.current[0]).toMatchObject({ track: { title: 'a.wav' }, cue: 9, time: 12, pitch: -3 });
+  expect(revoke).toHaveBeenCalledWith('blob:track-2');
+  act(() => { api.loadFile(new File([], 'bad.wav')); players[2].duration = Infinity; players[2].oncanplay(); });
+  expect(result.current[0].track?.title).toBe('a.wav');
+  unmount();
+  expect(revoke).toHaveBeenCalledTimes(3);
+});
+
+it('ignores late callbacks after another selection, play or eject', () => {
+  const { api, result, unmount } = deck();
+  act(() => api.loadFile(new File([], 'first.wav')));
+  const stale = players[1].oncanplay;
+  act(() => { api.loadFile(new File([], 'second.wav')); stale(); });
+  const late = players[2].oncanplay;
+  act(() => { api.play(); late(); });
+  expect(result.current[0]).toMatchObject({ status: 'playing', track: { title: 'a.wav' } });
+  act(() => { api.pause(); api.loadFile(new File([], 'third.wav')); api.eject(); });
+  expect(result.current[0].status).toBe('empty');
+  expect(revoke).toHaveBeenCalledTimes(4);
   unmount();
 });

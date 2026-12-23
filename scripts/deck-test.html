@@ -154,6 +154,20 @@ try {
   if (a.paused || !a.hasAttribute('src')) throw Error('Live eject');
   byLabel('Pause deck A').click();
   await wait(() => a.paused && byLabel('Play deck A'), 'Pause after latch');
+  const replaceA = file => {
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    const input = byLabel('Choose audio for deck A');
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  slider('Deck A pitch', -3);
+  const oldUrl = a.src;
+  const oldPosition = a.currentTime;
+  replaceA(new File(['invalid audio'], 'bad.wav', { type: 'audio/wav' }));
+  await wait(() => document.body.textContent.includes('Original track kept'), 'Bad file feedback');
+  if (a.src !== oldUrl || Math.abs(a.currentTime - oldPosition) > 0.01 ||
+      a.playbackRate !== 0.97 || b.paused) throw Error('Failed replacement disrupted playback');
   const viewport = document.querySelector('#root').firstElementChild;
   for (const label of ['Deck A cue', 'Headphone volume', 'Deck B pitch']) {
     const control = byLabel(label);
@@ -165,6 +179,12 @@ try {
   }
   byLabel('Eject deck A').click();
   await wait(() => !a.hasAttribute('src') && !b.paused, 'Eject isolation');
+  replaceA(wav(440));
+  await wait(() => !byLabel('Deck A pitch').disabled, 'Reload after eject');
+  replaceA(wav(550));
+  await wait(() => document.body.textContent.includes('550.wav'), 'Valid replacement');
+  byLabel('Play deck A').click();
+  await wait(() => players.at(-1).currentTime > 0.05 && !b.paused, 'Replacement playback');
   await report('PASS');
 } catch (error) { await report(String(error) + ' ' + error.stack); }
 </script></body></html>
