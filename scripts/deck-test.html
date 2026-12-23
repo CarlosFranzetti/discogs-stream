@@ -1,6 +1,6 @@
 <!doctype html>
 <html><head><title>Deck playback check</title></head>
-<body><div id="root"></div>
+<body><div id="root" style="width:1024px;max-width:none;height:460px"></div>
 <script type="module">
 const report = body => fetch('/deck-test-result', { method: 'POST', body });
 const byLabel = label => document.querySelector('[aria-label="' + label + '"]');
@@ -28,6 +28,7 @@ function slider(label, v) {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 try {
+  await import('/src/index.css');
   const { createElement } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const { DecksView } = await import('/src/components/decks/DecksView.tsx');
@@ -134,6 +135,34 @@ try {
   }
   byLabel('Reset deck A pitch').click();
   if (a.playbackRate !== 1 || b.playbackRate !== 1.08) throw Error('Reset');
+  const cue = byLabel('Deck A cue');
+  const press = () => cue.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+  const release = () => cue.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+  press(); release(); // Store the paused position.
+  press();
+  await wait(() => !a.paused && a.currentTime > pos + 0.05, 'Cue preview');
+  window.dispatchEvent(new Event('blur'));
+  await wait(() => a.paused && Math.abs(a.currentTime - pos) < 0.01 && !b.paused, 'Interrupted preview');
+  release();
+  press();
+  await wait(() => !a.paused && byLabel('Pause deck A'), 'Second preview');
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', bubbles: true }));
+  release();
+  window.dispatchEvent(new Event('blur'));
+  await wait(() => !a.paused && a.currentTime > pos + 0.1 && !b.paused, 'Latched cue');
+  byLabel('Eject deck A').click();
+  if (a.paused || !a.hasAttribute('src')) throw Error('Live eject');
+  byLabel('Pause deck A').click();
+  await wait(() => a.paused && byLabel('Play deck A'), 'Pause after latch');
+  const viewport = document.querySelector('#root').firstElementChild;
+  for (const label of ['Deck A cue', 'Headphone volume', 'Deck B pitch']) {
+    const control = byLabel(label);
+    control.scrollIntoView({block: 'nearest', behavior: 'instant'});
+    const box = control.getBoundingClientRect();
+    const bounds = viewport.getBoundingClientRect();
+    if (!box.width || box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1 ||
+        box.left < bounds.left - 1 || box.right > bounds.right + 1) throw Error('Clipped ' + label);
+  }
   byLabel('Eject deck A').click();
   await wait(() => !a.hasAttribute('src') && !b.paused, 'Eject isolation');
   await report('PASS');

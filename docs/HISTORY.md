@@ -355,3 +355,9 @@ Added independent local audio playback, ±8% pitch, 20 ms nudges and volume rout
 ## 2026-12-22 | Desktop mixer
 
 Added High, Mid and Low controls per local file with independent channel volume. Split Cue sends a mono master left and a selectable post-EQ, pre-fader monitor right. Stereo is the default. The browser test measures both audio paths. Check release evidence in the pull request.
+
+## 2026-12-22 | R2 cue interruption
+
+Local Play during held Cue now keeps playback running through release, matching the library controls. Release temporary previews and held nudges on focus loss or hidden tabs. Browser coverage includes a simulated window blur, simultaneous local tracks and reachable controls in a 1024 by 460 workspace. Library tests use a fake player. Hardware, Safari and live provider playback remain open.
+
+References: [document visibility](https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event) and [video-specific playback rates](https://developers.google.com/youtube/iframe_api_reference#Playback_rate). Keep continuous pitch restricted to local tracks.

@@ -89,10 +89,16 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         if (audio.current === player) update({ time: player.currentTime });
       };
       player.onended = () => {
-        if (audio.current === player) update({ status: 'ended', time: player.duration });
+        if (audio.current === player) {
+          preview.current = false;
+          update({ status: 'ended', time: player.duration });
+        }
       };
       player.onerror = () => {
-        if (audio.current === player) update({ status: 'error', error: 'Cannot decode file. Try MP3 or WAV.' });
+        if (audio.current === player) {
+          preview.current = false;
+          update({ status: 'error', error: 'Cannot decode file. Try MP3 or WAV.' });
+        }
       };
       player.onpause = () => {
         if (audio.current === player && player.paused && !player.ended && current.current?.status === 'playing')
@@ -100,9 +106,11 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       };
       player.src = URL.createObjectURL(file);
     }
-    function play() {
+    function play(asPreview = false) {
       const p = audio.current;
       if (!p) return remote.play();
+      // Play during a held cue commits the preview without restarting audio.
+      if (!asPreview) preview.current = false;
       const state = current.current;
       if (!state || !state.duration || state.status === 'playing' || state.status === 'error') return;
       if (p.ended) p.currentTime = 0;
@@ -148,6 +156,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       },
       toggle() {
         if (!audio.current) return remote.toggle();
+        if (preview.current) { play(); return; }
         if (current.current?.status === 'playing') pause();
         else play();
       },
@@ -178,7 +187,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         switch (cuePressAction(state.status, time, state.cue)) {
           case 'return': pause(); seek(state.cue); break;
           case 'set': update({ cue: time }); break;
-          case 'preview': preview.current = true; play(); break;
+          case 'preview': preview.current = true; play(true); break;
         }
       },
       cueRelease() {
