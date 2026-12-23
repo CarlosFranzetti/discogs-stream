@@ -201,6 +201,15 @@ try {
     input.files = transfer.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
   };
+  // Exercise native media events independently of the deck's Play button.
+  const beforeResume = a.src;
+  const resumed = a.play();
+  replaceA(wav(660));
+  await resumed;
+  await wait(() => byLabel('Pause deck A') && !a.paused, 'Native resume not reflected');
+  if (a.src !== beforeResume || b.paused || players.length !== 2) throw Error('Native resume lost live protection');
+  a.pause();
+  await wait(() => byLabel('Play deck A') && a.paused, 'Native pause not reflected');
   slider('Deck A pitch', -3);
   const oldUrl = a.src;
   const oldPosition = a.currentTime;

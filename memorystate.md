@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-23
 
-- PR #36 shipped at ff492b3 with 272 tests. Follow-up reads back browser speed and tests generated WAV output frequencies through live reset. See the release PR for results. Live provider rates, Mac Safari and physical monitoring remain open.
+- PR #37 shipped at dfaa6e0 with 273 tests and measured Chrome pitch. Follow-up protects native media resume from replacement before play dispatch. See the release PR for results. Mac controls, physical output and live provider speeds remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 
