@@ -120,7 +120,20 @@ try {
       'Unexpected output frequencies, expected ' + aHz + ' and ' + bHz);
   };
   await checkTones(220 * 0.92, 330 * 1.08);
+  // Simulate a rejected setting while both real media elements continue playing.
+  const rate = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'playbackRate');
+  Object.defineProperty(a, 'playbackRate', {
+    configurable: true,
+    get: () => rate.get.call(a),
+    set: () => { throw new DOMException('Unsupported', 'NotSupportedError'); },
+  });
+  slider('Deck A pitch', 4);
+  const warned = () => document.body.textContent.includes('Browser could not apply that speed.');
+  await wait(warned, 'Missing live speed warning');
+  if (a.paused || b.paused || byLabel('Deck A pitch').value !== '-8') throw Error('Rejected pitch disrupted mix');
+  delete a.playbackRate;
   byLabel('Reset deck A pitch').click();
+  await wait(() => !warned(), 'Speed warning remained after reset');
   await checkTones(220, 330 * 1.08);
   slider('Deck A pitch', -8);
   await checkTones(220 * 0.92, 330 * 1.08);
