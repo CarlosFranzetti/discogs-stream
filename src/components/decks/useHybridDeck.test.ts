@@ -33,6 +33,8 @@ class FakeAudio {
   volume = 1;
   playbackRate = 1;
   preservesPitch = true;
+  paused = true;
+  onplay = () => {};
   oncanplay = () => {};
   onloadedmetadata = () => {};
   onerror = () => {};
@@ -239,5 +241,31 @@ it('keeps playing and displays the accepted speed if the browser limits pitch', 
   expect(result.current[0]).toMatchObject({ pitch: 5, status: 'playing', error: expect.stringContaining('speed') });
   act(() => api.setPitch(0));
   expect(result.current[0]).toMatchObject({ pitch: 0, status: 'playing', error: null });
+  unmount();
+});
+
+it('protects a native resume before play dispatch and cancels staged file replacement', () => {
+  const { api, player, result, unmount } = deck();
+  act(() => api.loadFile(new File([], 'pending.wav')));
+  const finish = players[1].oncanplay;
+  player.paused = false;
+  expect(api.canLoad()).toBe(false);
+  act(() => { api.eject(); api.loadFile(new File([], 'new.wav')); finish(); });
+  expect(players).toHaveLength(2);
+  expect(player.pause).not.toHaveBeenCalled();
+  act(() => player.onplay());
+  expect(result.current[0]).toMatchObject({ status: 'playing', track: { title: 'a.wav' } });
+  unmount();
+});
+
+it('abandons a staged library cue when the browser resumes the file', async () => {
+  const { api, player, result, unmount } = deck();
+  act(() => api.mountRef(document.createElement('div')));
+  await act(async () => api.load(libraryTrack));
+  player.paused = false;
+  act(() => player.onplay());
+  act(() => emitState(5));
+  expect(result.current[0]).toMatchObject({ status: 'playing', switching: false, track: { title: 'a.wav' } });
+  expect(revoke).not.toHaveBeenCalled();
   unmount();
 });

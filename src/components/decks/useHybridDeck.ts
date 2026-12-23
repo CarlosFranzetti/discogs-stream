@@ -76,7 +76,10 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       player.load();
     }
     function canLoad() {
-      return current.current ? current.current.status !== 'playing' : remote.canLoad();
+      if (!current.current) return remote.canLoad();
+      // Native playback can resume before the queued play event reaches React.
+      const p = audio.current;
+      return current.current.status !== 'playing' && !(p && !p.paused && !p.ended && !p.error);
     }
     function loadFile(file: File) {
       if (!canLoad()) return;
@@ -159,6 +162,16 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
           preview.current = false;
           update({ status: 'error', error: 'Cannot decode file. Try MP3 or WAV.' });
         }
+      };
+      player.onplay = () => {
+        if (audio.current !== player || player.paused || player.ended || player.error) return;
+        const state = current.current;
+        if (!state?.duration || state.status === 'playing' || state.status === 'error') return;
+        abandonSwitch();
+        cancelPending();
+        attempt.current++;
+        preview.current = false;
+        update({ status: 'playing', time: player.currentTime, error: null });
       };
       player.onpause = () => {
         if (audio.current === player && player.paused && !player.ended && current.current?.status === 'playing')

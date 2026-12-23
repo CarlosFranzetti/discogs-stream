@@ -383,3 +383,9 @@ A CUED state number alone cannot identify a replacement. Match the current video
 Read back playbackRate after each change and warn on rejected or rounded settings. Simulate browser limits in the hook test. In headless Chrome measure the two pre-destination spectra with generated 220 and 330 Hz WAVs. Require 202.4 and 356.4 Hz within 4 Hz, then reset A to 220 Hz while B stays pitched and repeat the first pair. No microphone, network audio or hardware listening. Provider controls unchanged.
 
 [HTML media playback and pitch preservation](https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate)
+
+### 2026-12-23 | Native playback resumption
+
+Check the element's paused flag before allowing a local load, library switch or eject. Reconcile native play events and cancel pending replacements. Keep deck-initiated cue previews intact. Test a direct HTMLAudioElement.play() followed immediately by a file selection in headless Chrome and simulate delayed library CUED in the hook. No physical media keys, live provider or headphone hardware implied.
+
+[HTML media playback algorithm](https://html.spec.whatwg.org/multipage/media.html#internal-play-steps)
