@@ -389,3 +389,9 @@ Read back playbackRate after each change and warn on rejected or rounded setting
 Check the element's paused flag before allowing a local load, library switch or eject. Reconcile native play events and cancel pending replacements. Keep deck-initiated cue previews intact. Test a direct HTMLAudioElement.play() followed immediately by a file selection in headless Chrome and simulate delayed library CUED in the hook. No physical media keys, live provider or headphone hardware implied.
 
 [HTML media playback algorithm](https://html.spec.whatwg.org/multipage/media.html#internal-play-steps)
+
+### 2026-12-23 | Library speed readout
+
+Replace the misleading 0.0% on streams with read-only player feedback. Check the video ID before reading getPlaybackRate and getAvailablePlaybackRates on cue, play and rate changes. Hover the speed column for reported options. No requested speed changes, extraction, persistence or new requests. Tests simulate iframe events. Verify rates with live supported uploads separately.
+
+[YouTube IFrame API playback rates](https://developers.google.com/youtube/iframe_api_reference#Playback_rate)

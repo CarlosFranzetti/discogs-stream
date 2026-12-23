@@ -9,6 +9,7 @@ declare namespace YT {
     seekTo(seconds: number, allowSeekAhead: boolean): void;
     setPlaybackRate(suggestedRate: number): void;
     getPlaybackRate(): number;
+    getAvailablePlaybackRates(): number[];
     loadVideoById(videoId: string): void;
     cueVideoById(videoId: string): void;
     getCurrentTime(): number;
@@ -46,6 +47,7 @@ declare namespace YT {
     };
     events?: {
       onReady?: (event: PlayerEvent) => void;
+      onPlaybackRateChange?: (event: PlayerEvent) => void;
       onStateChange?: (event: PlayerEvent) => void;
       onError?: (event: PlayerEvent) => void;
     };

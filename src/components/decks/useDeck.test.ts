@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '@/types/track';
 
 interface FakeOpts {
-  events: { onReady: (e: { target: unknown }) => void; onStateChange: (e: { data: number }) => void };
+  events: { onPlaybackRateChange: () => void; onReady: (e: { target: unknown }) => void; onStateChange: (e: { data: number }) => void };
 }
 
 const players: FakePlayer[] = [];
@@ -20,6 +20,8 @@ class FakePlayer {
     this.time = t;
   });
   getCurrentTime = () => this.time;
+  getPlaybackRate = () => 1;
+  getAvailablePlaybackRates = () => [0.5, 1, 1.5];
   getVideoUrl = () => 'https://www.youtube.com/watch?v=vid1';
   getDuration = () => this.duration;
   setVolume = vi.fn();
@@ -59,6 +61,31 @@ beforeEach(() => {
 });
 
 describe('useDeck', () => {
+  it('reads supported and applied rates per upload and clears stale speed', async () => {
+    const { hook, p } = await setup();
+    act(() => p.emit(5));
+    expect(hook.result.current[0].speed).toEqual({ current: 1, available: [0.5, 1, 1.5] });
+    p.getPlaybackRate = () => 1.5;
+    act(() => p.opts.events.onPlaybackRateChange());
+    expect(hook.result.current[0].speed?.current).toBe(1.5);
+    await act(async () => hook.result.current[1].load({ ...track, youtubeId: 'other' }));
+    act(() => p.emit(1));
+    expect(hook.result.current[0].speed).toBeUndefined();
+    hook.unmount();
+  });
+
+  it('keeps playback available when rate metadata is invalid or throws', async () => {
+    const { hook, p } = await setup();
+    p.getPlaybackRate = () => NaN;
+    act(() => p.emit(5));
+    expect(hook.result.current[0].speed).toBeUndefined();
+    p.getPlaybackRate = () => { throw Error('Unavailable'); };
+    act(() => p.emit(1));
+    expect(hook.result.current[0].status).toBe('playing');
+    expect(hook.result.current[0].speed).toBeUndefined();
+    hook.unmount();
+  });
+
   it('keeps live-load protection when a late CUED follows Play', async () => {
     const { hook, p } = await setup();
     act(() => p.emit(5));

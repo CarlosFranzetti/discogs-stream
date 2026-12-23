@@ -39,6 +39,10 @@ function statusLine(state: DeckState): { text: string; error: boolean } | null {
 export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, notice = null, active = true }: DeckPanelProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const local = 'pitch' in state;
+  const speed = state.speed;
+  const rateHint = speed?.available.length
+    ? ' YouTube reports ' + speed.available.map(n => n + '×').join(', ') + ' for this video.'
+    : '';
   const pitch = 'pitch' in state ? state.pitch : 0;
   const nudgeStep = local ? 0.02 : 0.2;
   const [dragOver, setDragOver] = useState(false);
@@ -191,18 +195,19 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
           onNudge={api.nudge}
         />
         <div className="flex w-14 shrink-0 flex-col items-center gap-1"
-          title={local ? 'Pitch in percent. Double-click to reset.' : PITCH_REASON}>
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Pitch</span>
+          title={local ? 'Pitch in percent. Double-click to reset.' : PITCH_REASON + rateHint}>
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{local || !state.track ? 'Pitch' : 'Speed'}</span>
           <input type="range" min={-8} max={8} step={0.1} value={pitch}
             disabled={!local || inactive}
-            aria-label={`Deck ${id} pitch`} aria-valuetext={`${pitch.toFixed(1)} percent`}
+            aria-label={`Deck ${id} pitch`} aria-valuetext={local ? `${pitch.toFixed(1)} percent` : 'Unavailable'}
             className="h-28 w-6 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-40"
             style={{ writingMode: 'vertical-lr', direction: 'ltr' }}
             onChange={e => api.setPitch(e.currentTarget.valueAsNumber)}
             onDoubleClick={() => api.setPitch(0)}
           />
           <output className="font-mono text-xs tabular-nums text-primary">
-            {pitch > 0 ? '+' : ''}{pitch.toFixed(1)}%
+            {local ? `${pitch > 0 ? '+' : ''}${pitch.toFixed(1)}%` : speed ? speed.current + '×' : 'N/A'}
+            {!local && <span className="sr-only">{PITCH_REASON + rateHint}</span>}
           </output>
           {local ? (
             <button type="button" className="rounded border border-border px-2 py-1 text-xs hover:bg-muted"
