@@ -377,3 +377,9 @@ Reference: [YouTube player events and playback rates](https://developers.google.
 A CUED state number alone cannot identify a replacement. Match the current video's URL parameter to the requested ID before releasing local audio. Ignore late CUED during playback. Missing or malformed URLs leave the original file protected by the existing timeout. Parse in memory only, with no fetch or URL logging. Regression cases simulate successive library selections and late events. They cannot establish real provider playback or output isolation.
 
 [YouTube IFrame API](https://developers.google.com/youtube/iframe_api_reference) documents getVideoUrl and per-video getAvailablePlaybackRates. Keep continuous pitch local. A suggested provider rate does not verify the resulting speed.
+
+### 2026-12-23 | Local deck speed
+
+Read back playbackRate after each change and warn on rejected or rounded settings. Simulate browser limits in the hook test. In headless Chrome measure the two pre-destination spectra with generated 220 and 330 Hz WAVs. Require 202.4 and 356.4 Hz within 4 Hz, then reset A to 220 Hz while B stays pitched and repeat the first pair. No microphone, network audio or hardware listening. Provider controls unchanged.
+
+[HTML media playback and pitch preservation](https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate)

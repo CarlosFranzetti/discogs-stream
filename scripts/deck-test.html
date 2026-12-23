@@ -54,7 +54,17 @@ try {
           return Math.max(...data.map(Math.abs));
         };
       });
-      taps.set(ctx, { bus, meters });
+      const spectrum = ctx.createAnalyser();
+      spectrum.fftSize = 16384;
+      spectrum.smoothingTimeConstant = 0;
+      split.connect(spectrum, 0);
+      const bins = new Float32Array(spectrum.frequencyBinCount);
+      function frequency() {
+        spectrum.getFloatFrequencyData(bins);
+        const peak = bins.indexOf(Math.max(...bins));
+        return peak * ctx.sampleRate / spectrum.fftSize;
+      }
+      taps.set(ctx, { bus, meters, frequency });
     }
     return connect.call(this, taps.get(ctx).bus, ...args);
   };
@@ -104,6 +114,29 @@ try {
   if (taps.size !== 2) throw Error('Expected exactly two live audio paths');
   const [[al, ar], [bl, br]] = [...taps.values()].map(tap => tap.meters);
   await wait(() => al() > 0.02 && ar() > 0.02 && bl() > 0.02 && br() > 0.02, 'Stereo playback');
+  const [toneA, toneB] = [...taps.values()].map(tap => tap.frequency);
+  const checkTones = async (aHz, bHz) => {
+    await wait(() => Math.abs(toneA() - aHz) < 4 && Math.abs(toneB() - bHz) < 4,
+      'Unexpected output frequencies, expected ' + aHz + ' and ' + bHz);
+  };
+  await checkTones(220 * 0.92, 330 * 1.08);
+  // Simulate a rejected setting while both real media elements continue playing.
+  const rate = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'playbackRate');
+  Object.defineProperty(a, 'playbackRate', {
+    configurable: true,
+    get: () => rate.get.call(a),
+    set: () => { throw new DOMException('Unsupported', 'NotSupportedError'); },
+  });
+  slider('Deck A pitch', 4);
+  const warned = () => document.body.textContent.includes('Browser could not apply that speed.');
+  await wait(warned, 'Missing live speed warning');
+  if (a.paused || b.paused || byLabel('Deck A pitch').value !== '-8') throw Error('Rejected pitch disrupted mix');
+  delete a.playbackRate;
+  byLabel('Reset deck A pitch').click();
+  await wait(() => !warned(), 'Speed warning remained after reset');
+  await checkTones(220, 330 * 1.08);
+  slider('Deck A pitch', -8);
+  await checkTones(220 * 0.92, 330 * 1.08);
   for (const id of ['A', 'B']) {
     for (const band of ['High', 'Mid', 'Low']) {
       const label = 'Channel ' + id + ' ' + band;

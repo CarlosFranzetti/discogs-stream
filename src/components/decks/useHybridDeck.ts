@@ -237,8 +237,18 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       setPitch(value) {
         if (!audio.current || !Number.isFinite(value)) return;
         const pitch = Math.round(Math.min(8, Math.max(-8, value)) * 10) / 10;
-        audio.current.playbackRate = 1 + pitch / 100;
-        update({ pitch });
+        const warning = 'Browser could not apply that speed.';
+        try {
+          audio.current.playbackRate = 1 + pitch / 100;
+        } catch {
+          update({ error: warning });
+          return;
+        }
+        const actual = Math.round((audio.current.playbackRate - 1) * 1000) / 10;
+        update({
+          pitch: actual,
+          ...(actual !== pitch ? { error: warning } : current.current?.error === warning ? { error: null } : {}),
+        });
       },
       route(settings) {
         if (settings.split) abandonSwitch();
