@@ -34,7 +34,7 @@ try {
   timer = setTimeout(() => result.reject(new Error('Deck test timed out')), 45000);
   const report = await result.promise;
   if (report !== 'PASS') throw new Error(report);
-  console.log('PASS: two WAV clocks, pitch, mixer, six EQ controls, filter response, split cue isolation, nudge, reset, cue interruption, latch, live eject, short workspace');
+  console.log('PASS: two WAV clocks, pitch, mixer, six EQ controls, filter response, split cue isolation, nudge, reset, cue interruption, latch, live eject, short workspace, bad and valid file swaps');
 } finally {
   clearTimeout(timer);
   browser?.kill();

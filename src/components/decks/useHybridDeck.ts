@@ -22,6 +22,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
   const audio = useRef<HTMLAudioElement | null>(null);
   const graph = useRef<ReturnType<typeof connectFile> | null>(null);
   const routing = useRef<Routing>(normal);
+  const pending = useRef<HTMLAudioElement | null>(null);
   const volume = useRef(1);
   const preview = useRef(false);
   const attempt = useRef(0);
@@ -36,7 +37,17 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       if (graph.current) graph.current.set(volume.current, routing.current);
       else if (audio.current) audio.current.volume = routing.current.split ? 0 : volume.current;
     }
+    function cancelPending() {
+      const candidate = pending.current;
+      if (!candidate) return;
+      pending.current = null;
+      candidate.oncanplay = candidate.onerror = null;
+      URL.revokeObjectURL(candidate.src);
+      candidate.removeAttribute('src');
+      candidate.load();
+    }
     function dispose() {
+      cancelPending();
       const player = audio.current;
       attempt.current++;
       preview.current = false;
@@ -55,16 +66,50 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
     }
     function loadFile(file: File) {
       if (!canLoad()) return;
+      cancelPending();
+      const player = new Audio();
+      if (!current.current?.duration || current.current.status === 'error') {
+        install(file, player, false);
+        return;
+      }
+      // Keep the current local transport intact until the browser decodes the replacement.
+      pending.current = player;
+      update({ error: null });
+      player.preload = 'auto';
+      player.onerror = () => {
+        if (pending.current !== player) return;
+        cancelPending();
+        update({ error: 'Invalid audio. Original track kept.' });
+      };
+      player.oncanplay = () => {
+        if (pending.current !== player) return;
+        if (!canLoad()) { cancelPending(); return; }
+        if (!Number.isFinite(player.duration) || player.duration <= 0) {
+          cancelPending();
+          update({ error: 'Invalid duration. Original track kept.' });
+          return;
+        }
+        install(file, player, true);
+      };
+      player.src = URL.createObjectURL(file);
+    }
+    function install(file: File, player: HTMLAudioElement, ready: boolean) {
+      let nextGraph: ReturnType<typeof connectFile> | null = null;
+      try {
+        nextGraph = connectFile(player);
+      } catch {
+        if (ready && graph.current) {
+          cancelPending();
+          update({ error: 'Mixer unavailable. Original track kept.' });
+          return;
+        }
+      }
+      pending.current = null;
+      player.oncanplay = null;
       remote.eject();
       dispose();
-      const player = new Audio();
       audio.current = player;
-      try {
-        graph.current = connectFile(player);
-      } catch {
-        // Keep plain stereo playback available on browsers without Web Audio.
-        graph.current = null;
-      }
+      graph.current = nextGraph;
       applyMix();
       player.preservesPitch = false;
       player.preload = 'auto';
@@ -73,7 +118,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
           id: 'local:' + file.name, title: file.name, artist: 'Local audio', album: '',
           genre: '', year: 0, label: '', duration: 0, coverUrl: '', youtubeId: '', source: 'collection',
         },
-        status: 'loading', duration: 0, videoId: null, time: 0, cue: 0,
+        status: ready ? 'ready' : 'loading', duration: ready ? player.duration : 0, videoId: null, time: 0, cue: 0,
         processed: !!graph.current, pitch: 0, error: null, retryable: false,
       };
       setLocal(current.current);
@@ -104,9 +149,10 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         if (audio.current === player && player.paused && !player.ended && current.current?.status === 'playing')
           update({ status: 'paused', time: player.currentTime });
       };
-      player.src = URL.createObjectURL(file);
+      if (!ready) player.src = URL.createObjectURL(file);
     }
     function play(asPreview = false) {
+      cancelPending();
       const p = audio.current;
       if (!p) return remote.play();
       // Play during a held cue commits the preview without restarting audio.

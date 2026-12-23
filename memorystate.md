@@ -7,6 +7,8 @@
 
 ## Recovery checkpoint, 2026-12-22
 
+- PR #33 at ef8c728 passed 263 tests and Chrome interruption checks. The next change stages local replacements and preserves a paused track on decode failure. See the release PR for final results. Live provider and Mac hardware checks remain open.
+
 - PR #32 delivered split monitoring and EQ at 45bf1e9, verified on the production alias. R2 follow-up covers interrupted cue previews, Play during cue and a short desktop workspace. Check the PR for CI and release IDs. Mac output and device checks remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
