@@ -351,3 +351,7 @@ PR #28 landed at 91f9552. Main CI passed 253 tests and Vercel served the merged 
 ## 2026-12-22 | Desktop file decks
 
 Added independent local audio playback, ±8% pitch, 20 ms nudges and volume routing. Blob URLs are limited to media in the CSP and released on replacement or disposal. Library streaming remains separate. Mock transport tests do not establish real audio quality.
+
+## 2026-12-22 | Desktop mixer
+
+Added High, Mid and Low controls per local file with independent channel volume. Split Cue sends a mono master left and a selectable post-EQ, pre-fader monitor right. Stereo is the default. The browser test measures both audio paths. Check release evidence in the pull request.

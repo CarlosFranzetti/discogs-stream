@@ -15,3 +15,7 @@ Complete this recovery milestone when each exit has evidence. Keep unverified it
 ## Desktop priority, December 22
 
 In Decks at 1024px or wider, open two local audio files with File or drag each onto a deck. Test independent play, cue, crossfade, master and channel levels. Move each pitch slider from -8% to +8% in 0.1% steps. Zero restores normal speed. Nudge with minus or plus (20 ms per local tap, repeat on hold). Verify no interruption on failed replacement or when hiding the workspace. Check Mac Safari and Chrome with audible output. Check YouTube fallback separately, with pitch visibly unavailable and seek nudges retained.
+
+### Mixer acceptance
+
+With local tracks on A and B, check both volume faders and each High, Mid and Low control. Double-click one band for zero or use Flat to reset a channel. Check stereo first. For an L/R breakout, connect left to master and right to headphone monitoring. Lower B to zero, enable Split Cue, select Cue B and start B. Verify only A reaches the master, then adjust Phones with the master muted. Keep physical cable and Mac listening results separate from Chrome checks.

@@ -1,0 +1,73 @@
+export const bands = ['High', 'Mid', 'Low'] as const;
+export type Band = typeof bands[number];
+export type Equalizer = Record<Band, number>;
+export const flat: Equalizer = { High: 0, Mid: 0, Low: 0 };
+export interface Routing {
+  eq: Equalizer;
+  split: boolean;
+  monitor: number;
+}
+export const normal: Routing = { eq: flat, split: false, monitor: 0 };
+
+// Use explicit mono downmixes, so neither ear silently drops one side of a stereo record.
+export function channelGraph(context: BaseAudioContext, source: AudioNode) {
+  function filter(type: BiquadFilterType, frequency: number) {
+    const node = context.createBiquadFilter();
+    node.type = type;
+    node.frequency.value = frequency;
+    return node;
+  }
+  const Low = filter('lowshelf', 250);
+  const Mid = filter('peaking', 1200);
+  Mid.Q.value = 0.8;
+  const High = filter('highshelf', 5000);
+  const filters = { Low, Mid, High };
+  source.connect(Low).connect(Mid).connect(High);
+  const stereo = context.createGain();
+  const left = context.createGain();
+  const right = context.createGain();
+  const merger = context.createChannelMerger(2);
+  for (const path of [stereo, left, right]) {
+    path.gain.value = 0;
+    High.connect(path);
+  }
+  for (const mono of [left, right]) {
+    mono.channelCount = 1;
+    mono.channelCountMode = 'explicit';
+    mono.channelInterpretation = 'speakers';
+  }
+  stereo.connect(context.destination);
+  left.connect(merger, 0, 0);
+  right.connect(merger, 0, 1);
+  merger.connect(context.destination);
+
+  let initial = true;
+  function smooth(param: AudioParam, value: number) {
+    if (initial) param.value = value;
+    else param.setTargetAtTime(value, context.currentTime, 0.006);
+  }
+  return (volume: number, { eq, split, monitor }: Routing) => {
+    for (const band of bands) smooth(filters[band].gain, eq[band]);
+    smooth(stereo.gain, split ? 0 : volume);
+    smooth(left.gain, split ? volume : 0);
+    // Post-EQ, before channel volume, crossfader and master.
+    smooth(right.gain, split ? monitor : 0);
+    initial = false;
+  };
+}
+
+export function connectFile(player: HTMLAudioElement) {
+  const context = new AudioContext();
+  try {
+    if (context.destination.maxChannelCount < 2) throw Error('Stereo output unavailable');
+    const set = channelGraph(context, context.createMediaElementSource(player));
+    return {
+      set,
+      resume: () => context.resume(),
+      close: () => { void context.close(); },
+    };
+  } catch (error) {
+    void context.close();
+    throw error;
+  }
+}

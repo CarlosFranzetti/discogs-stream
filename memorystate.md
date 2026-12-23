@@ -7,6 +7,8 @@
 
 ## Recovery checkpoint, 2026-12-22
 
+- PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
+
 - Desktop priority after PR #30 (90ab46a, 258 tests). Local files use per-deck audio elements, independent ±8% pitch, cue, seek nudging and the existing mixer. Check the deck PR for release evidence. Physical audio checks remain open. No file upload or library sync for local audio.
 
 - Last verified release at R2 start: main 91f9552 (PR #28), Vercel production dpl_7L6V345jjS5faDnP42qVXV8dPJAR. Preview and production each passed four HTTP route checks. Main CI 51188798696 passed 253 tests, type checking and build. Lint had 12 warnings. The production audit reported 6 moderate, 7 high and 1 critical. Track these separately.

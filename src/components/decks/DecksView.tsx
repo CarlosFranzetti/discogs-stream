@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Track } from '@/types/track';
 import { crossfadeGains, deckVolume } from '@/lib/mixer';
 import { DeckPanel } from './DeckPanel';
 import { DECK_PLAYING_NOTICE, deckKeyForCode, isTypingTarget } from './deckLogic';
+import { flat } from './channelGraph';
 import { Mixer } from './Mixer';
 import type { MixerValues } from './Mixer';
 import { useHybridDeck } from './useHybridDeck';
@@ -36,6 +37,8 @@ export interface DecksViewProps {
 }
 
 const INITIAL_MIXER: MixerValues = {
+  eqA: flat, eqB: flat,
+  split: false, phones: 0.25, listen: null,
   channelA: 1,
   channelB: 1,
   crossfader: 0.5,
@@ -73,6 +76,18 @@ export function DecksView({
     apiB.setVolume(volB);
   }, [apiB, volB]);
 
+  const localA = 'processed' in stateA && stateA.processed;
+  const localB = 'processed' in stateB && stateB.processed;
+  const splitReady = (localA || localB) && (localA || stateA.status === 'empty') && (localB || stateB.status === 'empty');
+  useLayoutEffect(() => {
+    apiA.route({ eq: mixer.eqA, split: mixer.split, monitor: mixer.listen === 'A' ? mixer.phones : 0 });
+    apiB.route({ eq: mixer.eqB, split: mixer.split, monitor: mixer.listen === 'B' ? mixer.phones : 0 });
+  }, [apiA, apiB, mixer]);
+  useEffect(() => {
+    if ((!localA && mixer.listen === 'A') || (!localB && mixer.listen === 'B'))
+      setMixer(m => ({ ...m, listen: null }));
+  }, [localA, localB, mixer.listen]);
+
   const onMixerChange = useCallback((patch: Partial<MixerValues>) => {
     setMixer((m) => ({ ...m, ...patch }));
   }, []);
@@ -94,9 +109,9 @@ export function DecksView({
     setNotices((n) => (n[deck] === null ? n : { ...n, [deck]: null }));
   }, []);
   const showNotice = useCallback(
-    (deck: DeckId) => {
+    (deck: DeckId, message = DECK_PLAYING_NOTICE(deck)) => {
       clearNotice(deck);
-      setNotices((n) => ({ ...n, [deck]: DECK_PLAYING_NOTICE(deck) }));
+      setNotices((n) => ({ ...n, [deck]: message }));
       noticeTimers.current[deck] = setTimeout(() => clearNotice(deck), NOTICE_MS);
     },
     [clearNotice],
@@ -124,6 +139,10 @@ export function DecksView({
   /** The one path every load takes (row buttons, row click, drop): a playing deck is never loaded over. */
   const loadDeck = useCallback(
     (deck: DeckId, track: Track) => {
+      if (mixer.split) {
+        showNotice(deck, 'Turn off Split Cue before loading a YouTube stream.');
+        return;
+      }
       const api = deck === 'A' ? apiA : apiB;
       if (!api.canLoad()) {
         showNotice(deck);
@@ -132,7 +151,7 @@ export function DecksView({
       clearNotice(deck);
       void api.load(track);
     },
-    [apiA, apiB, showNotice, clearNotice],
+    [apiA, apiB, showNotice, clearNotice, mixer.split],
   );
 
   const dropOn = useCallback(
@@ -247,11 +266,10 @@ export function DecksView({
       <div className="flex shrink-0 items-stretch gap-3">
         <DeckPanel id="A" state={stateA} api={apiA} onDropTrackId={dropA} notice={notices.A} active={active} />
         <Mixer
-          channelA={channelA}
-          channelB={channelB}
-          crossfader={crossfader}
-          master={master}
-          curve={curve}
+          {...mixer}
+          localA={localA}
+          localB={localB}
+          splitReady={splitReady}
           onChange={onMixerChange}
           levelA={volA / 100}
           levelB={volB / 100}

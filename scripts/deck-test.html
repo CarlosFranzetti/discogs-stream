@@ -31,6 +31,50 @@ try {
   const { createElement } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const { DecksView } = await import('/src/components/decks/DecksView.tsx');
+  // Tap both output channels just before the physical destination, independently per deck.
+  const taps = new Map();
+  const connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function(target, ...args) {
+    if (this.context instanceof OfflineAudioContext || target !== this.context.destination) return connect.call(this, target, ...args);
+    const ctx = this.context;
+    if (!taps.has(ctx)) {
+      const bus = ctx.createGain();
+      bus.channelCount = 2;
+      bus.channelCountMode = 'explicit';
+      const split = ctx.createChannelSplitter(2);
+      bus.connect(split);
+      connect.call(bus, target);
+      const meters = [0, 1].map(i => {
+        const meter = ctx.createAnalyser();
+        split.connect(meter, i);
+        return () => {
+          const data = new Float32Array(meter.fftSize);
+          meter.getFloatTimeDomainData(data);
+          return Math.max(...data.map(Math.abs));
+        };
+      });
+      taps.set(ctx, { bus, meters });
+    }
+    return connect.call(this, taps.get(ctx).bus, ...args);
+  };
+  // Measure the actual filter response at each band's centre on a rendered buffer.
+  const { channelGraph } = await import('/src/components/decks/channelGraph.ts');
+  for (const [band, hz] of [['Low', 80], ['Mid', 1200], ['High', 10000]]) {
+    for (const db of [-12, 12]) {
+      const context = new OfflineAudioContext(2, 24000, 48000);
+      const oscillator = context.createOscillator();
+      oscillator.frequency.value = hz;
+      const route = channelGraph(context, oscillator);
+      route(0.1, { eq: { High: 0, Mid: 0, Low: 0, [band]: db }, split: false, monitor: 0 });
+      oscillator.start();
+      const rendered = await context.startRendering();
+      for (const channel of [0, 1]) {
+        const peak = Math.max(...rendered.getChannelData(channel).slice(-4800));
+        if (!(db < 0 ? peak > 0.015 && peak < 0.04 : peak > 0.28 && peak < 0.45))
+          throw Error(band + ' filter at ' + db + ' dB returned peak ' + peak);
+      }
+    }
+  }
   const players = [];
   const NativeAudio = window.Audio;
   window.Audio = function() { const p = new NativeAudio(); players.push(p); return p; };
@@ -49,10 +93,35 @@ try {
   const [a,b] = players;
   await wait(() => a.currentTime > 0.3 && b.currentTime > 0.3 && !a.paused && !b.paused, 'Missing simultaneous playback');
   if (a.playbackRate !== 0.92 || b.playbackRate !== 1.08 || a.preservesPitch) throw Error('Pitch');
+  if (taps.size !== 2) throw Error('Expected exactly two live audio paths');
+  const [[al, ar], [bl, br]] = [...taps.values()].map(tap => tap.meters);
+  await wait(() => al() > 0.02 && ar() > 0.02 && bl() > 0.02 && br() > 0.02, 'Stereo playback');
+  for (const id of ['A', 'B']) {
+    for (const band of ['High', 'Mid', 'Low']) {
+      const label = 'Channel ' + id + ' ' + band;
+      slider(label, 3);
+      await wait(() => byLabel(label).getAttribute('aria-valuetext') === '3 dB', label);
+    }
+    byLabel('Reset channel ' + id + ' EQ').click();
+    await wait(() => ['High', 'Mid', 'Low'].every(band => byLabel('Channel ' + id + ' ' + band).value === '0'), 'Flat ' + id);
+  }
+  slider('Channel A Low', -12);
+  await wait(() => al() < 0.036 && al() > 0.01 && bl() > 0.04, 'Independent bass attenuation');
+  byLabel('Reset channel A EQ').click();
+  await wait(() => al() > 0.045, 'Reset EQ');
   slider('Crossfader, A to B', 1);
-  await wait(() => a.volume === 0 && b.volume === 0.8, 'Crossfade to B');
+  await wait(() => al() < 0.0001 && bl() > 0.06, 'Crossfade to B');
   slider('Crossfader, A to B', 0);
-  await wait(() => b.volume === 0 && a.volume === 0.8, 'Crossfade to A');
+  await wait(() => bl() < 0.0001 && al() > 0.06, 'Crossfade to A');
+  slider('Channel B volume', 0);
+  [...document.querySelectorAll('button')].find(b => b.textContent === 'Split Cue').click();
+  await wait(() => !byLabel('Monitor deck B').disabled, 'Split mode');
+  byLabel('Monitor deck B').click();
+  await wait(() => al() > 0.06 && ar() < 0.0001 && bl() < 0.0001 && br() > 0.015, 'Isolated pre-fader cue');
+  slider('Master volume', 0);
+  await wait(() => al() < 0.0001 && br() > 0.015, 'Cue survives master mute');
+  slider('Headphone volume', 0);
+  await wait(() => br() < 0.0001, 'Headphone volume');
   byLabel('Pause deck A').click();
   await wait(() => a.paused, 'Pause');
   const pos = a.currentTime;
