@@ -37,7 +37,13 @@ export function HoldButton({
   }, []);
   useEffect(() => {
     window.addEventListener('blur', stop);
-    return () => { window.removeEventListener('blur', stop); stop(); };
+    const onVisibility = () => { if (document.hidden) stop(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', stop);
+      stop();
+    };
   }, [stop]);
   useEffect(() => { if (disabled) stop(); }, [disabled, stop]);
   const start = (e: PointerEvent<HTMLButtonElement>) => {

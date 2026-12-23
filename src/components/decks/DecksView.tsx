@@ -199,7 +199,10 @@ export function DecksView({
     if (!active) return;
     const held = new Set<string>();
     const releaseAll = () => {
-      for (const code of held) (code === 'KeyA' ? keyRef.current.A : keyRef.current.B)[1].cueRelease();
+      // Pointer previews are not in the keyboard set. Both releases are
+      // idempotent and leave normal or latched playback alone.
+      keyRef.current.A[1].cueRelease();
+      keyRef.current.B[1].cueRelease();
       held.clear();
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -227,10 +230,13 @@ export function DecksView({
     };
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
+    const onVisibility = () => { if (document.hidden) releaseAll(); };
+    document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('blur', releaseAll);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('blur', releaseAll);
       releaseAll();
     };

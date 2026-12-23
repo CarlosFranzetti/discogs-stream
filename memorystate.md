@@ -7,6 +7,8 @@
 
 ## Recovery checkpoint, 2026-12-22
 
+- PR #32 delivered split monitoring and EQ at 45bf1e9, verified on the production alias. R2 follow-up covers interrupted cue previews, Play during cue and a short desktop workspace. Check the PR for CI and release IDs. Mac output and device checks remain open.
+
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 
 - Desktop priority after PR #30 (90ab46a, 258 tests). Local files use per-deck audio elements, independent ±8% pitch, cue, seek nudging and the existing mixer. Check the deck PR for release evidence. Physical audio checks remain open. No file upload or library sync for local audio.

@@ -100,3 +100,16 @@ it('ignores stale metadata and errors after replacing a paused track', () => {
   unmount();
   expect(revoke).toHaveBeenCalledTimes(2);
 });
+
+it('commits a held cue with play and protects the running deck after release', () => {
+  const { api, player, result, unmount } = deck();
+  act(() => { api.cuePress(); api.seek(1); api.toggle(); api.cueRelease(); api.eject(); });
+  expect(result.current[0].status).toBe('playing');
+  expect(player.currentTime).toBe(1);
+  expect(player.play).toHaveBeenCalledOnce();
+  expect(player.pause).not.toHaveBeenCalled();
+  expect(api.canLoad()).toBe(false);
+  act(() => api.toggle());
+  expect(result.current[0].status).toBe('paused');
+  unmount();
+});
