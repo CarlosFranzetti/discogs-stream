@@ -5,7 +5,9 @@
 > - Schedule in `.planning/ROADMAP.md`, feature backlog in `FUTURE.md`.
 > - **Finished-session detail** goes in `docs/HISTORY.md`. Add a dated entry there at the end of a session, never edit or delete old ones, then replace the oldest of the three summaries below.
 
-## Recovery checkpoint, 2026-12-22
+## Recovery checkpoint, 2026-12-23
+
+- PR #34 at 732bb5c passed 265 tests plus Chrome file replacement checks. The next change protects a local file during library lookup. See the release PR for deployment evidence. Live provider rates, Safari and physical audio remain unverified.
 
 - PR #33 at ef8c728 passed 263 tests and Chrome interruption checks. The next change stages local replacements and preserves a paused track on decode failure. See the release PR for final results. Live provider and Mac hardware checks remain open.
 

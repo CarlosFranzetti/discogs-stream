@@ -3,6 +3,26 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { crossfadeGains, deckVolume } from '@/lib/mixer';
 import { useHybridDeck } from './useHybridDeck';
 
+import type { Track } from '@/types/track';
+
+let emitState: (code: number) => void;
+const cueVideo = vi.fn();
+vi.mock('@/lib/youtubeApi', () => ({
+  loadYouTubeApi: async () => ({
+    Player: class {
+      cueVideoById = cueVideo;
+      constructor(_host: unknown, { events }: { events: {
+        onReady: (e: { target: unknown }) => void;
+        onStateChange: (e: { data: number }) => void;
+      } }) {
+        emitState = code => events.onStateChange({ data: code });
+        queueMicrotask(() => events.onReady({ target: this }));
+      }
+    },
+  }),
+}));
+const libraryTrack = { id: 'library', title: 'Test', youtubeId: 'example' } as Track;
+
 const players: FakeAudio[] = [];
 class FakeAudio {
   constructor() { players.push(this); }
@@ -28,7 +48,7 @@ beforeEach(() => {
     static revokeObjectURL = revoke;
   });
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 function deck(name = 'a.wav') {
   const hook = renderHook(() => useHybridDeck({ resolveVideoId: async () => null }));
@@ -138,5 +158,45 @@ it('ignores late callbacks after another selection, play or eject', () => {
   act(() => { api.pause(); api.loadFile(new File([], 'third.wav')); api.eject(); });
   expect(result.current[0].status).toBe('empty');
   expect(revoke).toHaveBeenCalledTimes(4);
+  unmount();
+});
+
+it('keeps a cued file through a failed library lookup', async () => {
+  const { result, api, unmount } = deck();
+  act(() => { api.seek(8); api.cuePress(); api.setPitch(4); });
+  await act(async () => api.load({ ...libraryTrack, youtubeId: '' }));
+  expect(result.current[0]).toMatchObject({ track: { title: 'a.wav' }, time: 8, cue: 8, pitch: 4, switching: false });
+  expect(revoke).not.toHaveBeenCalled();
+  unmount();
+});
+
+it('commits the library track only on a real cue event, not the ready fallback', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const { result, api, unmount } = deck();
+  act(() => api.mountRef(document.createElement('div')));
+  await act(async () => api.load(libraryTrack));
+  expect(cueVideo).toHaveBeenCalledWith('example');
+  act(() => vi.advanceTimersByTime(4000));
+  expect(result.current[0].track?.title).toBe('a.wav');
+  expect(revoke).not.toHaveBeenCalled();
+  act(() => emitState(5));
+  expect(result.current[0].track?.id).toBe('library');
+  expect(revoke).toHaveBeenCalledOnce();
+  unmount();
+});
+
+it.each(['play', 'split', 'timeout'])('cancels a pending stream on %s and ignores late cue', async action => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const { result, api, unmount } = deck();
+  act(() => api.mountRef(document.createElement('div')));
+  await act(async () => api.load(libraryTrack));
+  act(() => {
+    if (action === 'play') api.play();
+    if (action === 'split') api.route({ split: true, monitor: 0.2, eq: { High: 0, Mid: 0, Low: 0 } });
+    if (action === 'timeout') vi.advanceTimersByTime(21000);
+  });
+  act(() => emitState(5));
+  expect(result.current[0]).toMatchObject({ track: { title: 'a.wav' }, switching: false });
+  expect(revoke).not.toHaveBeenCalled();
   unmount();
 });

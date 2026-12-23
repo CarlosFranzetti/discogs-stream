@@ -15,6 +15,8 @@ export type DeckStatus =
   | 'error';
 
 export interface DeckState {
+  /** Only the provider's CUED event can confirm a staged source switch. */
+  cueConfirmed?: boolean;
   track: Track | null;
   videoId: string | null;
   status: DeckStatus;
@@ -204,7 +206,7 @@ export function useDeck(options: {
         pausedSeekRef.current = false;
         previewRef.current = false;
         update({ status: 'ended' });
-      } else if (code === 5) update({ status: 'ready' });
+      } else if (code === 5) update({ status: 'ready', cueConfirmed: true });
       readNow();
     },
     [update, readNow, clearPlayRequest],
@@ -272,7 +274,7 @@ export function useDeck(options: {
                 retriedIdRef.current = s.videoId;
                 const p = readyPlayerRef.current;
                 if (p && typeof p.cueVideoById === 'function') {
-                  update({ status: 'loading' });
+                  update({ status: 'loading', cueConfirmed: false });
                   p.cueVideoById(s.videoId);
                   return;
                 }
@@ -331,7 +333,7 @@ export function useDeck(options: {
         });
         return;
       }
-      update({ videoId, status: 'loading' });
+      update({ videoId, status: 'loading', cueConfirmed: false });
 
       try {
         const yt = await loadYouTubeApi();
