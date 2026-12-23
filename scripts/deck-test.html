@@ -35,7 +35,7 @@ try {
   const taps = new Map();
   const connect = AudioNode.prototype.connect;
   AudioNode.prototype.connect = function(target, ...args) {
-    if (target !== this.context.destination) return connect.call(this, target, ...args);
+    if (this.context instanceof OfflineAudioContext || target !== this.context.destination) return connect.call(this, target, ...args);
     const ctx = this.context;
     if (!taps.has(ctx)) {
       const bus = ctx.createGain();
@@ -93,6 +93,7 @@ try {
   const [a,b] = players;
   await wait(() => a.currentTime > 0.3 && b.currentTime > 0.3 && !a.paused && !b.paused, 'Missing simultaneous playback');
   if (a.playbackRate !== 0.92 || b.playbackRate !== 1.08 || a.preservesPitch) throw Error('Pitch');
+  if (taps.size !== 2) throw Error('Expected exactly two live audio paths');
   const [[al, ar], [bl, br]] = [...taps.values()].map(tap => tap.meters);
   await wait(() => al() > 0.02 && ar() > 0.02 && bl() > 0.02 && br() > 0.02, 'Stereo playback');
   for (const id of ['A', 'B']) {
