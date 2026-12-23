@@ -58,6 +58,7 @@ interface PlayerMethods {
   stopVideo?: () => void;
   seekTo?: (seconds: number, allowSeekAhead: boolean) => void;
   getCurrentTime?: () => number;
+  getVideoUrl?: () => string;
   getDuration?: () => number;
   setVolume?: (volume: number) => void;
   unMute?: () => void;
@@ -206,7 +207,19 @@ export function useDeck(options: {
         pausedSeekRef.current = false;
         previewRef.current = false;
         update({ status: 'ended' });
-      } else if (code === 5) update({ status: 'ready', cueConfirmed: true });
+      } else if (code === 5) {
+        // A reused iframe can deliver CUED after another selection or Play.
+        const id = stateRef.current.videoId;
+        if (!id || id !== cuedIdRef.current || playRequestedRef.current ||
+            (current !== 'loading' && current !== 'ready')) return;
+        try {
+          const url = readyPlayerRef.current?.getVideoUrl?.();
+          if (!url || new URL(url).searchParams.get('v') !== id) return;
+        } catch {
+          return;
+        }
+        update({ status: 'ready', cueConfirmed: true });
+      }
       readNow();
     },
     [update, readNow, clearPlayRequest],

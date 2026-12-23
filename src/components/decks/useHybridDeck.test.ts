@@ -6,10 +6,12 @@ import { useHybridDeck } from './useHybridDeck';
 import type { Track } from '@/types/track';
 
 let emitState: (code: number) => void;
+let videoUrl: string;
 const cueVideo = vi.fn();
 vi.mock('@/lib/youtubeApi', () => ({
   loadYouTubeApi: async () => ({
     Player: class {
+      getVideoUrl = () => videoUrl;
       cueVideoById = cueVideo;
       constructor(_host: unknown, { events }: { events: {
         onReady: (e: { target: unknown }) => void;
@@ -41,6 +43,7 @@ class FakeAudio {
 }
 const revoke = vi.fn();
 beforeEach(() => {
+  videoUrl = 'https://www.youtube.com/watch?v=example';
   players.length = 0;
   vi.stubGlobal('Audio', FakeAudio);
   vi.stubGlobal('URL', class extends URL {
@@ -181,6 +184,25 @@ it('commits the library track only on a real cue event, not the ready fallback',
   expect(revoke).not.toHaveBeenCalled();
   act(() => emitState(5));
   expect(result.current[0].track?.id).toBe('library');
+  expect(revoke).toHaveBeenCalledOnce();
+  unmount();
+});
+
+it('retains the file until CUED identifies the latest library selection', async () => {
+  const { result, api, unmount } = deck();
+  act(() => { api.mountRef(document.createElement('div')); api.seek(7); api.cuePress(); });
+  await act(async () => api.load(libraryTrack));
+  await act(async () => api.load({ ...libraryTrack, id: 'next', youtubeId: 'nextId' }));
+  expect(cueVideo).toHaveBeenLastCalledWith('nextId');
+  for (const url of [videoUrl, '', 'invalid', 'https://www.youtube.com/watch?v=nextId2']) {
+    videoUrl = url;
+    act(() => emitState(5));
+    expect(result.current[0]).toMatchObject({ track: { title: 'a.wav' }, cue: 7, switching: true });
+    expect(revoke).not.toHaveBeenCalled();
+  }
+  videoUrl = 'https://www.youtube.com/watch?t=0&v=nextId';
+  act(() => emitState(5));
+  expect(result.current[0].track?.id).toBe('next');
   expect(revoke).toHaveBeenCalledOnce();
   unmount();
 });
