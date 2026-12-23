@@ -365,3 +365,9 @@ References: [document visibility](https://developer.mozilla.org/en-US/docs/Web/A
 ## 2026-12-22 | Local deck replacement
 
 Keep a paused local track and its cue, pitch and mixer routing while testing the replacement. Play, eject, another selection or teardown cancels a pending swap. Object URLs stay local and are released on cancellation. Browser tests use generated WAV data and a corrupt file. See [MDN canplay](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/canplay_event) for the playback readiness signal. A successful start cannot guarantee decoding of the entire file.
+
+## 2026-12-23 | Local to library transitions
+
+Keep the paused local deck until the provider reports CUED (5). A timer alone cannot confirm a stream. Abort on Play, split monitoring, a new selection, eject or timeout. A cued video may still fail later during playback. Continuous pitch stays local. Tests simulate the iframe and failed lookup separately from browser WAV playback.
+
+Reference: [YouTube player events and playback rates](https://developers.google.com/youtube/iframe_api_reference).

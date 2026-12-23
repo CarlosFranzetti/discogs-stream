@@ -10,6 +10,7 @@ export interface HybridApi extends DeckApi {
 }
 
 export interface FileDeck extends DeckState {
+  switching?: boolean;
   processed: boolean;
   pitch: number;
 }
@@ -23,6 +24,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
   const graph = useRef<ReturnType<typeof connectFile> | null>(null);
   const routing = useRef<Routing>(normal);
   const pending = useRef<HTMLAudioElement | null>(null);
+  const switchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const volume = useRef(1);
   const preview = useRef(false);
   const attempt = useRef(0);
@@ -37,6 +39,17 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       if (graph.current) graph.current.set(volume.current, routing.current);
       else if (audio.current) audio.current.volume = routing.current.split ? 0 : volume.current;
     }
+    function clearSwitch() {
+      if (switchTimer.current === null) return false;
+      clearTimeout(switchTimer.current);
+      switchTimer.current = null;
+      return true;
+    }
+    function abandonSwitch(error: string | null = null) {
+      if (!clearSwitch()) return;
+      remote.eject();
+      update({ switching: false, error });
+    }
     function cancelPending() {
       const candidate = pending.current;
       if (!candidate) return;
@@ -47,6 +60,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       candidate.load();
     }
     function dispose() {
+      clearSwitch();
       cancelPending();
       const player = audio.current;
       attempt.current++;
@@ -66,6 +80,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
     }
     function loadFile(file: File) {
       if (!canLoad()) return;
+      abandonSwitch();
       cancelPending();
       const player = new Audio();
       if (!current.current?.duration || current.current.status === 'error') {
@@ -152,6 +167,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       if (!ready) player.src = URL.createObjectURL(file);
     }
     function play(asPreview = false) {
+      abandonSwitch();
       cancelPending();
       const p = audio.current;
       if (!p) return remote.play();
@@ -189,7 +205,15 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
     const api: HybridApi = {
       ...remote, loadFile, canLoad, play, pause, seek,
       async load(track) {
-        if (!canLoad()) return;
+        if (!canLoad() || routing.current.split) return;
+        if (current.current?.duration && current.current.status !== 'error') {
+          abandonSwitch();
+          cancelPending();
+          update({ switching: true, error: null });
+          switchTimer.current = setTimeout(() => abandonSwitch('Stream timed out. Original track kept.'), 20000);
+          await remote.load(track);
+          return;
+        }
         dispose();
         setLocal(null);
         await remote.load(track);
@@ -217,6 +241,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         update({ pitch });
       },
       route(settings) {
+        if (settings.split) abandonSwitch();
         routing.current = settings;
         applyMix();
       },
@@ -243,9 +268,20 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         seek(current.current.cue);
       },
     };
-    return { api, dispose };
+    function settleSwitch(state: DeckState) {
+      if (switchTimer.current === null) return;
+      if (state.status === 'error') {
+        abandonSwitch('Stream unavailable. Original track kept.');
+      } else if (state.status === 'ready' && state.cueConfirmed) {
+        if (routing.current.split || !canLoad()) { abandonSwitch(); return; }
+        dispose();
+        setLocal(null);
+      }
+    }
+    return { api, dispose, settleSwitch };
   }, [remote]);
 
   useEffect(() => controls.dispose, [controls]);
+  useEffect(() => { controls.settleSwitch(stream); }, [controls, stream]);
   return [local ?? stream, controls.api];
 }

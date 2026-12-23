@@ -79,7 +79,14 @@ try {
   const players = [];
   const NativeAudio = window.Audio;
   window.Audio = function() { const p = new NativeAudio(); players.push(p); return p; };
-  createRoot(document.querySelector('#root')).render(createElement(DecksView, { library: [], resolveVideoId: async () => null }));
+  let library;
+  let requests = 0;
+  const missing = { id: 'missing', title: 'Unavailable', youtubeId: '' };
+  createRoot(document.querySelector('#root')).render(createElement(DecksView, {
+    library: [missing],
+    resolveVideoId: async () => { requests++; return null; },
+    renderLibrary: api => { library = api; return null; },
+  }));
   await wait(() => byLabel('Choose audio for deck B'), 'Deck UI missing');
   for (const id of ['A', 'B']) {
     const input = byLabel('Choose audio for deck ' + id);
@@ -185,6 +192,19 @@ try {
   await wait(() => document.body.textContent.includes('550.wav'), 'Valid replacement');
   byLabel('Play deck A').click();
   await wait(() => players.at(-1).currentTime > 0.05 && !b.paused, 'Replacement playback');
+  const last = players.at(-1);
+  byLabel('Pause deck A').click();
+  await wait(() => last.paused && byLabel('Play deck A'), 'Pause before library swap');
+  library.load('A', missing);
+  await wait(() => document.body.textContent.includes('Turn off Split Cue'), 'Split source guard');
+  if (requests !== 0) throw Error('Unwanted stream request');
+  [...document.querySelectorAll('button')].find(el => el.textContent === 'Split Cue').click();
+  await wait(() => !byLabel('Headphone volume'), 'Exit split');
+  library.load('A', missing);
+  await wait(() => document.body.textContent.includes('Stream unavailable'), 'Missing library feedback');
+  if (!last.hasAttribute('src') || requests !== 1 || b.paused) throw Error('Failed source swap');
+  byLabel('Play deck A').click();
+  await wait(() => !last.paused && !b.paused, 'Resume original file');
   await report('PASS');
 } catch (error) { await report(String(error) + ' ' + error.stack); }
 </script></body></html>
