@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-24
 
-- PR #42 shipped at 2d10a03 with 277 tests and Chrome platter cancellation checks. R3 isolates cross-spawn 7.1.2. See the release PR for current audit counts and deployment evidence. Review remaining advisories separately, including React Router. Live provider and hardware checks remain open.
+- PR #43 shipped at c9827db with cross-spawn 7.1.2 and zero critical production audit findings. R3 follow-up patches Vite and checks localhost binding. See release PR for audit and deployment evidence. React Router, live provider and physical audio checks remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

@@ -6,7 +6,7 @@ const isExtension = process.env.BUILD_TARGET === 'extension';
 
 export default defineConfig(() => ({
   server: {
-    host: "::",
+    host: "localhost",
     port: 8080,
     hmr: { overlay: false },
   },
