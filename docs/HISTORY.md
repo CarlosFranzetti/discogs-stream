@@ -401,3 +401,9 @@ Replace the misleading 0.0% on streams with read-only player feedback. Check the
 Stop the pointer repeat timer on track identity or disabled state changes before paint. A decoded local replacement may go directly from ready to ready. Hold forward through a 440 to 550 Hz file swap and check that the replacement stays at zero for 350 ms while B plays. Measure both cue paths at half level, then A at quarter level with channel and master muted. Check the unselected path for leakage. These are browser graph tests only.
 
 [React layout cleanup](https://react.dev/reference/react/useLayoutEffect) and [W3C channel merger](https://www.w3.org/TR/webaudio-1.0/#ChannelMergerNode)
+
+### 2026-12-23 | R2 deck keyboard seeking
+
+The click-only timeline now takes focus when a visible deck has a known duration. Arrow keys seek one second, Page Up/Down ten seconds, Home/End the boundaries. Use the existing transport and leave pitch, cue and nudge precision unchanged. The Chrome check sends synthetic key events against a paused 30-second WAV with B running and checks displayed times and bounds. Physical keyboards, screen readers and live iframe behavior still need verification.
+
+[W3C slider keyboard guidance](https://www.w3.org/WAI/ARIA/apg/patterns/slider/)

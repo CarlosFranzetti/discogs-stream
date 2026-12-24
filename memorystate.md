@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-23
 
-- PR #39 shipped at 1364967 with 277 tests. Follow-up stops held nudges across track changes and checks both headphone cue levels in Chrome. See release PR for results. Live provider, Mac controls and physical output remain open.
+- PR #40 shipped at b0b6604 with 277 tests and Chrome cue switching. R2 follow-up covers keyboard timeline seeking. See the release PR for evidence. Live provider, Mac controls and physical monitoring remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

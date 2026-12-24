@@ -84,8 +84,29 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
     onDropTrackId?.(trackId);
   };
 
+  const seekDisabled = !active || inactive || !Number.isFinite(duration) || duration <= 0;
+  const position = seekDisabled ? 0 : Math.min(duration, Math.max(0, time));
+  const onSeekKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (seekDisabled || e.altKey || e.ctrlKey || e.metaKey) return;
+    let target: number;
+    switch (e.key) {
+      case 'ArrowUp':
+      case 'ArrowRight': target = position + 1; break;
+      case 'ArrowDown':
+      case 'ArrowLeft': target = position - 1; break;
+      case 'PageUp': target = position + 10; break;
+      case 'PageDown': target = position - 10; break;
+      case 'Home': target = 0; break;
+      case 'End': target = duration; break;
+      default: return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    api.seek(Math.min(duration, Math.max(0, target)));
+  };
+
   const seekFromBar = (e: MouseEvent<HTMLDivElement>) => {
-    if (inactive || duration <= 0) return;
+    if (seekDisabled) return;
     const r = e.currentTarget.getBoundingClientRect();
     api.seek(((e.clientX - r.left) / r.width) * duration);
   };
@@ -219,8 +240,17 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
       <div className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
         <span className="w-10 text-right">{formatClock(time)}</span>
         <div
-          role="presentation"
-          className={`relative h-3 flex-1 rounded-full bg-muted ${inactive ? '' : 'cursor-pointer'}`}
+          role="slider"
+          tabIndex={seekDisabled ? -1 : 0}
+          aria-label={`Deck ${id} position`}
+          aria-disabled={seekDisabled}
+          aria-valuemin={0}
+          aria-valuemax={seekDisabled ? 0 : duration}
+          aria-valuenow={position}
+          aria-valuetext={seekDisabled ? 'Unavailable' : `${formatClock(position)} of ${formatClock(duration)}`}
+          title="Arrows move 1 second, Page Up/Down 10 seconds, Home/End jump to start/end"
+          className={`relative h-3 flex-1 rounded-full bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${seekDisabled ? '' : 'cursor-pointer'}`}
+          onKeyDown={onSeekKey}
           onClick={seekFromBar}
         >
           <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${pct}%` }} />
