@@ -23,6 +23,7 @@ function setup(opts: {
   upsert?: (tracks: Track[]) => Promise<void>;
   /** A function build from before the source-scoped action existed. */
   olderFunction?: boolean;
+  acknowledgement?: Record<string, unknown>;
 }) {
   const calls: Call[] = [];
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
@@ -35,7 +36,7 @@ function setup(opts: {
       return new Response(JSON.stringify({ error: 'Invalid action' }), { status: 400 });
     }
     if (body.action === 'soft_delete_releases' || body.action === 'soft_delete_source_releases') {
-      payload = { softDeleted: (body.params.release_ids as number[]).length };
+      payload = opts.acknowledgement ?? { ok: true, softDeleted: (body.params.release_ids as number[]).length };
     }
     return new Response(JSON.stringify(payload), { status: 200 });
   }));
@@ -67,17 +68,37 @@ describe('runDiscogsSync reconcile', () => {
     expect(res.softDeleted).toBe(1);
   });
 
-  it('leaves the rows alone, and still succeeds, when the function has no source-scoped action', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { deps, softDeletes } = setup({
+  it('keeps usable tracks but skips the success stamp when scoped cleanup is unsupported', async () => {
+    const { deps, softDeletes, calls } = setup({
       collection: [5], wantlist: [], existing: [row('wantlist', 5)], olderFunction: true,
     });
     const res = await runDiscogsSync(deps);
     expect(res.ok).toBe(true);
+    expect(res.reconciliationPending).toBe(true);
+    expect(calls.some(c => c.action === 'stamp_sync')).toBe(false);
     // Never falls back to the every-list action: that would also flag the
     // collection rows the release now lives in.
     expect(softDeletes().filter((d) => d.kind === 'all')).toEqual([]);
     expect(res.softDeleted).toBe(0);
+  });
+
+  it.each([{}, { ok: false, softDeleted: 1 }, { ok: true, softDeleted: 0 }])(
+    'withholds the timestamp for incomplete HTTP 200 cleanup responses %j',
+    async acknowledgement => {
+      const { deps, calls } = setup({
+        collection: [7], wantlist: [], existing: [row('collection', 5)], acknowledgement,
+      });
+      const result = await runDiscogsSync(deps);
+      expect(result).toMatchObject({ ok: true, upserted: 1, softDeleted: 0, reconciliationPending: true });
+      expect(calls.some(c => c.action === 'stamp_sync')).toBe(false);
+    },
+  );
+
+  it('stamps a confirmed move once', async () => {
+    const { deps, calls } = setup({ collection: [7], wantlist: [], existing: [row('wantlist', 7)] });
+    const result = await runDiscogsSync(deps);
+    expect(result.reconciliationPending).toBeUndefined();
+    expect(calls.filter(c => c.action === 'stamp_sync')).toHaveLength(1);
   });
 
   it('handles the reverse move, collection to wantlist', async () => {

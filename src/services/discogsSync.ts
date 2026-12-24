@@ -39,6 +39,7 @@ export interface SyncResult {
   softDeleted: number;
   /** Rows that could not be written to the cloud cache (sync still counts as ok). */
   failedRows?: number;
+  reconciliationPending?: boolean;
   failedSource?: 'collection' | 'wantlist';
   error?: string;
 }
@@ -194,22 +195,24 @@ export async function runDiscogsSync(
         // build without it answers 400, and the rows are then left as they
         // are rather than risking the other list's rows.
         const moved = removed.filter((id) => remoteBySource[other].has(id));
-        if (gone.length > 0) {
-          const res = (await callDiscogsApi(session, username, 'soft_delete_releases', {
-            release_ids: gone,
-          })) as { softDeleted?: number };
-          softDeleted += res?.softDeleted || 0;
-        }
-        if (moved.length > 0) {
-          try {
-            const res = (await callDiscogsApi(session, username, 'soft_delete_source_releases', {
-              release_ids: moved,
-              source,
-            })) as { softDeleted?: number };
-            softDeleted += res?.softDeleted || 0;
-          } catch (e) {
-            console.warn('source-scoped soft delete unavailable; rows left in place', e);
+        // Keep usable writes, but never mark the run complete without a
+        // matching acknowledgement for each set of requested release IDs.
+        try {
+          for (const [ids, scoped] of [[gone, false], [moved, true]] as const) {
+            if (ids.length === 0) continue;
+            const action = scoped ? 'soft_delete_source_releases' : 'soft_delete_releases';
+            const response = await callDiscogsApi(session, username, action, {
+              release_ids: ids,
+              ...(scoped ? { source } : {}),
+            }) as { ok?: boolean; softDeleted?: number };
+            if (response?.ok !== true || response.softDeleted !== ids.length) {
+              throw new Error('Incomplete reconciliation');
+            }
+            softDeleted += ids.length;
           }
+        } catch {
+          onProgress?.({ phase: 'done', collected: upserted, message: 'Partial sync. Re-sync to retry.' });
+          return { ok: true, upserted, softDeleted, failedRows, reconciliationPending: true };
         }
       }
     }
