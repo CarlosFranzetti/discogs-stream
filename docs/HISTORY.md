@@ -443,3 +443,9 @@ The client previously stamped success after a failed source-specific cleanup. Re
 After #47, require the authenticated username's existing update to return one matching timestamp. Only the timestamp is selected. A failed confirmation returns a generic error. The client keeps saved tracks and offers manual retry. Tests use mock responses for missing, stale, failed and malformed acknowledgements. No live sync or database writes during verification.
 
 [Supabase update](https://supabase.com/docs/reference/javascript/update) and [single row response](https://supabase.com/docs/reference/javascript/single)
+
+## 2026-12-24 Desktop library cue protection
+
+A held CUE requested playback before the iframe reported playing. Load and eject now share a guard covering the hold, pending Play and confirmed playback. Ignore late CUED during preview and clear pending intent on handled player errors. Simulated buffering tests cover release and Play latch. No provider speed changes. Live uploads and physical audio remain unverified.
+
+[YouTube iframe player states](https://developers.google.com/youtube/iframe_api_reference#onStateChange)

@@ -167,6 +167,35 @@ describe('useDeck', () => {
     expect(hook.result.current[0].status).toBe('playing');
   });
 
+  it('blocks load and eject during a buffering CUE until release', async () => {
+    const { hook, p } = await setup();
+    const api = hook.result.current[1];
+    act(() => { p.emit(5); api.cuePress(); p.emit(3); p.emit(5); });
+    expect(p.playVideo).toHaveBeenCalledOnce();
+    expect(api.canLoad()).toBe(false);
+    act(() => api.eject());
+    await act(async () => api.load({ ...track, id: 't2' }));
+    expect(p.stopVideo).not.toHaveBeenCalled();
+    expect(hook.result.current[0].track?.id).toBe('t1');
+    act(() => api.cueRelease());
+    expect(p.pauseVideo).toHaveBeenCalled();
+    expect(api.canLoad()).toBe(true);
+    act(() => api.eject());
+    expect(p.stopVideo).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a buffering CUE protected when Play latches before release', async () => {
+    const { hook, p } = await setup();
+    const api = hook.result.current[1];
+    act(() => { p.emit(5); api.cuePress(); p.emit(3); api.toggle(); api.cueRelease(); api.eject(); });
+    expect(p.stopVideo).not.toHaveBeenCalled();
+    expect(api.canLoad()).toBe(false);
+    act(() => p.emit(1));
+    expect(api.canLoad()).toBe(false);
+    act(() => p.emit(2));
+    expect(api.canLoad()).toBe(true);
+  });
+
   it('counts as live from the Play press, before the player reports playing', async () => {
     const { hook, p } = await setup();
     act(() => p.emit(5));
