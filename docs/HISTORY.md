@@ -425,3 +425,9 @@ GitHub advisories [batch files](https://github.com/advisories/GHSA-ghv9-86vm-4v8
 Vite 7.3.6 was configured for all interfaces. Raise the npm minimum and lock to 7.3.8, use localhost on port 8080 and check the effective host before starting the Chrome harness. Verify the actual listener is loopback. Other devices cannot reach the default development server. Use the separate preview for device tests. Localhost callback origins and Vercel routes stay unchanged. The generated lockfile preserves the cross-spawn patch and changes no other package. Verified the npm tarball SHA-512 against the lockfile. PR #29 remains separate.
 
 [Advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7) and [Vite host configuration](https://vite.dev/config/server-options#server-host)
+
+### 2026-12-24 | R3 sync handoff
+
+A single busy flag blocked auto-sync for a new empty library while the previous owner's request was pending. Scope browser progress, completion callbacks, rescan state and timestamps to the current login. Discard older status responses and unlock retry after rejection. Mock services and cache in tests. This does not cancel server work already submitted or verify live database isolation.
+
+[React guidance on stale responses](https://react.dev/reference/react/useEffect#fetching-data-with-effects)

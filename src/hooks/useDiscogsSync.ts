@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Track } from '@/types/track';
 import { useTrackCache } from '@/hooks/useTrackCache';
 import {
@@ -48,38 +48,59 @@ export function useDiscogsSync(args: UseDiscogsSyncArgs): UseDiscogsSyncReturn {
   const [lastRescanAt, setLastRescanAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const inFlightRef = useRef(false);
-  const autoSyncDoneRef = useRef<string | null>(null);
+  // A fresh identity also distinguishes A -> B -> A while the first A is pending.
+  const scope = useMemo(() => Symbol([username, session, ownerKey].every(Boolean) ? "signed-in" : "inactive"), [username, session, ownerKey]);
+  const active = useRef<typeof scope | null>(null);
+  const inFlightRef = useRef<typeof scope | null>(null);
+  const rescanRef = useRef<typeof scope | null>(null);
+  const autoSyncDoneRef = useRef<typeof scope | null>(null);
+  const statusRequest = useRef(0);
+
+  useLayoutEffect(() => {
+    active.current = scope;
+    setIsSyncing(inFlightRef.current === scope);
+    setIsRescanning(rescanRef.current === scope);
+    setProgress(null);
+    setError(null);
+    setLastSyncAt(null);
+    setLastRescanAt(null);
+    return () => { active.current = null; };
+  }, [scope]);
 
   const refreshStatus = useCallback(async () => {
-    if (!username || !session) return;
+    if (!username || !session || active.current !== scope) return;
+    const request = ++statusRequest.current;
     const status = await fetchSyncStatus(username, session);
+    if (active.current !== scope || request !== statusRequest.current) return;
     setLastSyncAt(status.lastSyncAt);
     setLastRescanAt(status.lastRescanAt);
-  }, [username, session]);
+  }, [username, session, scope]);
 
   const syncNow = useCallback(async () => {
     if (!username || !session || !ownerKey) return;
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
+    if (active.current !== scope || inFlightRef.current === scope) return;
+    inFlightRef.current = scope;
     setIsSyncing(true);
     setError(null);
     setProgress({ phase: 'starting', collected: 0 });
 
-    const result = await runDiscogsSync(
-      {
-        ownerKey,
-        username,
-        session,
-        releasesToTracks,
-        upsertTracks,
-        loadTracks,
-      },
-      (p) => setProgress(p)
-    );
-
-    inFlightRef.current = false;
-    setIsSyncing(false);
+    let result: SyncResult;
+    try {
+      result = await runDiscogsSync(
+        { ownerKey, username, session, releasesToTracks, upsertTracks, loadTracks },
+        (p) => { if (active.current === scope) setProgress(p); }
+      );
+    } catch {
+      if (active.current === scope) {
+        setProgress(null);
+        setError('sync_failed');
+      }
+      return;
+    } finally {
+      if (inFlightRef.current === scope) inFlightRef.current = null;
+      if (active.current === scope) setIsSyncing(false);
+    }
+    if (active.current !== scope) return;
 
     if (!result.ok) {
       setError(result.error || 'sync_failed');
@@ -94,7 +115,7 @@ export function useDiscogsSync(args: UseDiscogsSyncArgs): UseDiscogsSyncReturn {
       onSyncResult?.(result);
       await refreshStatus();
     }
-  }, [username, session, ownerKey, releasesToTracks, upsertTracks, loadTracks, onSyncResult, refreshStatus]);
+  }, [username, session, ownerKey, releasesToTracks, upsertTracks, loadTracks, onSyncResult, refreshStatus, scope]);
 
   // Manual trigger of the weekly YouTube rescan — re-checks every cached track's
   // links and updates youtube1/youtube2 + working_status (D-11..D-14). Limited to
@@ -104,7 +125,9 @@ export function useDiscogsSync(args: UseDiscogsSyncArgs): UseDiscogsSyncReturn {
     if (!username || !session || !ownerKey) {
       return { ok: false, error: 'not_authenticated' };
     }
-    if (isRescanning) return { ok: false, error: 'in_flight' };
+    if (active.current !== scope) return { ok: false, error: 'account_changed' };
+    if (rescanRef.current === scope) return { ok: false, error: 'in_flight' };
+    rescanRef.current = scope;
     setIsRescanning(true);
     try {
       const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/youtube-rescan-weekly`;
@@ -115,6 +138,7 @@ export function useDiscogsSync(args: UseDiscogsSyncArgs): UseDiscogsSyncReturn {
       });
       const data = await resp.json().catch(() => ({}));
       await refreshStatus();
+      if (active.current !== scope) return { ok: false, error: 'account_changed' };
       if (!resp.ok || !data?.ok) {
         return { ok: false, error: data?.error || `http_${resp.status}` };
       }
@@ -124,26 +148,27 @@ export function useDiscogsSync(args: UseDiscogsSyncArgs): UseDiscogsSyncReturn {
         linksUpdated: data.linksUpdated,
       };
     } finally {
-      setIsRescanning(false);
+      if (rescanRef.current === scope) rescanRef.current = null;
+      if (active.current === scope) setIsRescanning(false);
     }
-  }, [username, session, ownerKey, isRescanning, refreshStatus]);
+  }, [username, session, ownerKey, scope, refreshStatus]);
 
   // Fetch last-sync timestamps whenever username changes.
   useEffect(() => {
     refreshStatus();
   }, [refreshStatus]);
 
-  // Auto-sync once per username, but ONLY when the local cache is empty (D-07).
+  // Auto-sync once per signed-in scope, but ONLY when the local cache is empty (D-07).
   // A returning user with cached tracks loads instantly from the DB and re-syncs
   // only via the manual "Re-sync now" button — no full re-download every visit.
   useEffect(() => {
     if (!username || !session || !ownerKey) return;
     if (cacheStatus === 'loading') return;          // wait until cache is known
     if (cacheStatus === 'has-data') return;         // cache hit — skip auto-sync
-    if (autoSyncDoneRef.current === username) return;
-    autoSyncDoneRef.current = username;
+    if (autoSyncDoneRef.current === scope) return;
+    autoSyncDoneRef.current = scope;
     syncNow();
-  }, [username, session, ownerKey, cacheStatus, syncNow]);
+  }, [username, session, ownerKey, cacheStatus, syncNow, scope]);
 
   return {
     isSyncing,
