@@ -437,3 +437,9 @@ A single busy flag blocked auto-sync for a new empty library while the previous 
 The client previously stamped success after a failed source-specific cleanup. Require the edge response to acknowledge the requested number of release IDs and report success. This count represents IDs submitted, not database rows affected. On failure retain saved tracks, warn and skip stamp_sync. Never widen a source-specific operation. Mock tests cover unsupported actions, incomplete responses, successful movement and retry. No live writes. Separate server follow-up remains because stamp_sync does not check the update error.
 
 [Fetch response handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch#checking_response_status)
+
+## 2026-12-24 R3 sync timestamp confirmation
+
+After #47, require the authenticated username's existing update to return one matching timestamp. Only the timestamp is selected. A failed confirmation returns a generic error. The client keeps saved tracks and offers manual retry. Tests use mock responses for missing, stale, failed and malformed acknowledgements. No live sync or database writes during verification.
+
+[Supabase update](https://supabase.com/docs/reference/javascript/update) and [single row response](https://supabase.com/docs/reference/javascript/single)

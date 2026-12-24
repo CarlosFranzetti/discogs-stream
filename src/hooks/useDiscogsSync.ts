@@ -108,6 +108,7 @@ export function useDiscogsSync(args: UseDiscogsSyncArgs): UseDiscogsSyncReturn {
       // A sync that fetched everything but could not save some rows is still
       // usable; say so instead of reporting a clean success.
       const warnings = [
+        result.timestampPending && 'Could not confirm the sync time',
         result.reconciliationPending && 'Some moved or removed releases may still appear',
         result.failedSource && `Could not load ${result.failedSource}`,
         result.failedRows && `${result.failedRows} rows were not saved`,
