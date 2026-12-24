@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-23
 
-- PR #40 shipped at b0b6604 with 277 tests and Chrome cue switching. R2 follow-up covers keyboard timeline seeking. See the release PR for evidence. Live provider, Mac controls and physical monitoring remain open.
+- PR #41 shipped at 3231a7f with 277 tests and keyboard timeline checks. R2 follow-up cancels platter drags on replacement and interruption. See release PR for results. Physical touch, Mac audio and live provider checks remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

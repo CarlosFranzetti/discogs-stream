@@ -407,3 +407,9 @@ Stop the pointer repeat timer on track identity or disabled state changes before
 The click-only timeline now takes focus when a visible deck has a known duration. Arrow keys seek one second, Page Up/Down ten seconds, Home/End the boundaries. Use the existing transport and leave pitch, cue and nudge precision unchanged. The Chrome check sends synthetic key events against a paused 30-second WAV with B running and checks displayed times and bounds. Physical keyboards, screen readers and live iframe behavior still need verification.
 
 [W3C slider keyboard guidance](https://www.w3.org/WAI/ARIA/apg/patterns/slider/)
+
+### 2026-12-23 | R2 platter cancellation
+
+A ready file can replace another without disabling the platter. Cancel the old gesture on track identity change, inactive workspace, blur or hidden document. Ignore a pointer that disappears before capture. Check a late release across replacement and after cancellation and blur, followed by a fresh quarter turn with deck B running. The Chrome harness uses real generated WAV playback and synthetic touch events with simulated pointer capture. Physical touch remains open.
+
+[W3C pointer capture and cancellation](https://www.w3.org/TR/pointerevents3/#setting-pointer-capture)
