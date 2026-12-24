@@ -7,7 +7,7 @@ import { join } from 'node:path';
 const profile = await mkdtemp(join(tmpdir(), 'stream-decks-'));
 const result = Promise.withResolvers();
 const server = await createServer({
-  server: { host: '127.0.0.1', port: 5173, hmr: false, open: false },
+  server: { port: 5173, hmr: false, open: false },
   plugins: [{
     name: 'local-deck-test',
     configureServer(vite) {
@@ -22,7 +22,12 @@ const server = await createServer({
 let browser;
 let timer;
 try {
+  if (server.config.server.host !== 'localhost') throw Error('Expected localhost development host');
   await server.listen();
+  const address = server.httpServer?.address();
+  if (!address || typeof address === 'string' || !['127.0.0.1', '::1'].includes(address.address))
+    throw Error('Expected a loopback listener');
+  console.log('Verified Vite loopback binding', address.address);
   const url = server.resolvedUrls.local[0] + 'scripts/deck-test.html';
   browser = spawn(process.env.CHROME_BIN || 'google-chrome', [
     '--headless', '--mute-audio', '--no-first-run', '--disable-dev-shm-usage',

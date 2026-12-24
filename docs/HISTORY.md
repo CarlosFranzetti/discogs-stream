@@ -419,3 +419,9 @@ A ready file can replace another without disabling the platter. Cancel the old g
 Main 2d10a03 reported 14 production dependency findings including one critical. PR #29 also locked cross-spawn 7.0.6. Targeted npm update cross-spawn --package-lock-only --ignore-scripts changed only its entry to 7.1.2 within the ranges used by foreground-child and ESLint. Compared generated lockfile byte for byte. This addresses Windows process invocation in tooling. No evidence of browser command execution is implied. The production dependency audit also lists React Router, so do not classify the entire report as build tooling. Check the release PR for post-update counts. No Windows device test, database operation or credential change.
 
 GitHub advisories [batch files](https://github.com/advisories/GHSA-ghv9-86vm-4v8m), [quoting](https://github.com/advisories/GHSA-m6qr-m48x-3xhh), [command paths](https://github.com/advisories/GHSA-w3gc-668g-rf8f).
+
+### 2026-12-24 | R3 development server
+
+Vite 7.3.6 was configured for all interfaces. Raise the npm minimum and lock to 7.3.8, use localhost on port 8080 and check the effective host before starting the Chrome harness. Verify the actual listener is loopback. Other devices cannot reach the default development server. Use the separate preview for device tests. Localhost callback origins and Vercel routes stay unchanged. The generated lockfile preserves the cross-spawn patch and changes no other package. Verified the npm tarball SHA-512 against the lockfile. PR #29 remains separate.
+
+[Advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7) and [Vite host configuration](https://vite.dev/config/server-options#server-host)
