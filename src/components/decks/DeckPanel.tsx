@@ -208,7 +208,8 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
           coverUrl={cover}
           time={time}
           isPlaying={playing && active}
-          disabled={inactive}
+          disabled={inactive || !active}
+          track={track}
           onScrubStart={() => {
             scrubStartRef.current = time;
           }}

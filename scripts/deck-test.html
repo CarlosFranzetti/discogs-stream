@@ -267,11 +267,48 @@ try {
   const heldNudge = byLabel('Nudge deck A forward');
   heldNudge.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
   await wait(() => players.at(-1).currentTime >= 0.039, 'Held nudge did not repeat');
+  // Synthetic events lack native capture. Model capture only on this platter.
+  const platter = byLabel('Deck A platter');
+  let captured = null;
+  platter.setPointerCapture = id => { captured = id; };
+  platter.hasPointerCapture = id => captured === id;
+  platter.releasePointerCapture = () => { captured = null; };
+  const dragEvent = (type, x, y) => {
+    const box = platter.getBoundingClientRect();
+    platter.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 71, pointerType: 'touch', button: 0,
+      clientX: box.left + box.width / 2 + x, clientY: box.top + box.height / 2 + y,
+    }));
+  };
+  const beginDrag = () => {
+    dragEvent('pointerdown', 50, 0);
+    if (captured !== 71) throw Error('Drag did not start');
+    dragEvent('pointermove', 0, 50);
+  };
+  beginDrag();
   replaceA(wav(550));
   await wait(() => document.body.textContent.includes('550.wav'), 'Valid replacement');
+  if (captured !== null) throw Error('Replacement retained pointer');
+  dragEvent('pointerup', 0, 50);
   await new Promise(resolve => setTimeout(resolve, 350));
   if (players.at(-1).currentTime > 0.002 || b.paused) throw Error('Held nudge crossed replacement');
   heldNudge.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+  for (const interrupt of ['pointercancel', 'blur']) {
+    beginDrag();
+    if (interrupt === 'blur') window.dispatchEvent(new Event('blur'));
+    else dragEvent(interrupt, 0, 50);
+    dragEvent('pointerup', 0, 50);
+    if (captured !== null || players.at(-1).currentTime > 0.002 || b.paused)
+      throw Error('Scrub survived ' + interrupt);
+  }
+  beginDrag();
+  dragEvent('pointerup', 0, 50);
+  await wait(() => players.at(-1).currentTime > 0.1 && !b.paused, 'Fresh drag after interruption');
+  byLabel('Deck A position').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  await wait(() => players.at(-1).currentTime < 0.002, 'Reset after drag');
+  delete platter.setPointerCapture;
+  delete platter.hasPointerCapture;
+  delete platter.releasePointerCapture;
   byLabel('Play deck A').click();
   await wait(() => players.at(-1).currentTime > 0.05 && !b.paused, 'Replacement playback');
   const last = players.at(-1);

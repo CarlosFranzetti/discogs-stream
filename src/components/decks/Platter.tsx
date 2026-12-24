@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { angleDeltaToSeconds, extrapolateTime, formatClock, platterAngle } from '@/lib/mixer';
 
 export interface PlatterProps {
+  track?: object | null;
   coverUrl?: string;
   time: number;
   isPlaying: boolean;
@@ -35,6 +36,7 @@ function pointerAngle(el: HTMLElement, clientX: number, clientY: number): number
 }
 
 export function Platter({
+  track,
   coverUrl,
   time,
   isPlaying,
@@ -110,7 +112,12 @@ export function Platter({
     const el = rootRef.current;
     if (disabled || !el || e.button !== 0 || scrubRef.current.active) return;
     if (zoneAt(el, e.clientX, e.clientY) !== 'top') return;
-    el.setPointerCapture(e.pointerId);
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // The browser may already have cancelled this pointer.
+      return;
+    }
     scrubRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -157,13 +164,31 @@ export function Platter({
   const endScrub = (e: PointerEvent<HTMLDivElement>) => finishScrub(e.pointerId, true);
   const abortScrub = (e: PointerEvent<HTMLDivElement>) => finishScrub(e.pointerId, false);
 
-  // A disabled platter (deck ejected or errored mid-drag) abandons the scrub.
-  useEffect(() => {
-    if (!disabled || !scrubRef.current.active) return;
-    scrubRef.current.active = false;
+  const cancelDrag = useCallback(() => {
+    const s = scrubRef.current;
+    if (!s.active) return;
+    s.active = false;
+    const el = rootRef.current;
+    if (el?.hasPointerCapture(s.pointerId)) el.releasePointerCapture(s.pointerId);
     setDragging(false);
+    setZone('none');
     apply(platterAngle(baseRef.current.time));
-  }, [disabled, apply]);
+  }, [apply]);
+
+  // Ready-to-ready swaps can replace even a file with the same name.
+  useLayoutEffect(() => {
+    cancelDrag();
+  }, [track, disabled, cancelDrag]);
+
+  useEffect(() => {
+    const onVisibility = () => { if (document.hidden) cancelDrag(); };
+    window.addEventListener('blur', cancelDrag);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', cancelDrag);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [cancelDrag]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (disabled) return;
