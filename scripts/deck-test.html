@@ -98,6 +98,7 @@ try {
     renderLibrary: api => { library = api; return null; },
   }));
   await wait(() => byLabel('Choose audio for deck B'), 'Deck UI missing');
+  if (byLabel('Deck A position').tabIndex !== -1) throw Error('Empty timeline focus');
   for (const id of ['A', 'B']) {
     const input = byLabel('Choose audio for deck ' + id);
     const transfer = new DataTransfer();
@@ -176,6 +177,28 @@ try {
   await wait(() => br() < 0.0001, 'Headphone volume');
   byLabel('Pause deck A').click();
   await wait(() => a.paused, 'Pause');
+  const timeline = byLabel('Deck A position');
+  timeline.focus();
+  if (document.activeElement !== timeline) throw Error('Timeline focus');
+  const seekKey = async (key, seconds) => {
+    const event = new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true });
+    timeline.dispatchEvent(event);
+    if (!event.defaultPrevented) throw Error('Unhandled seek key ' + key);
+    await wait(() => Math.abs(a.currentTime - seconds) < 0.002 &&
+      Math.abs(Number(timeline.getAttribute('aria-valuenow')) - seconds) < 0.002, 'Seek ' + key);
+    if (!a.paused || b.paused) throw Error('Seek disturbed transport');
+  };
+  await seekKey('Home', 0);
+  await seekKey('ArrowLeft', 0);
+  await seekKey('ArrowRight', 1);
+  await seekKey('PageUp', 11);
+  if (timeline.getAttribute('aria-valuetext') !== '0:11 of 0:30') throw Error('Timeline value');
+  await seekKey('PageDown', 1);
+  await seekKey('End', 30);
+  await seekKey('ArrowUp', 30);
+  await seekKey('ArrowDown', 29);
+  await seekKey('Home', 0);
+  await seekKey('ArrowRight', 1);
   const pos = a.currentTime;
   for (const direction of ['back','forward']) {
     const btn = byLabel('Nudge deck A ' + direction);

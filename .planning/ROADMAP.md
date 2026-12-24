@@ -14,7 +14,7 @@ Complete this recovery milestone when each exit has evidence. Keep unverified it
 
 ## Desktop priority, December 22
 
-In Decks at 1024px or wider, open two local audio files with File or drag each onto a deck. Test independent play, cue, crossfade, master and channel levels. Move each pitch slider from -8% to +8% in 0.1% steps. Zero restores normal speed. Nudge with minus or plus (20 ms per local tap, repeat on hold). Verify no interruption on failed replacement or when hiding the workspace. Check Mac Safari and Chrome with audible output. Check YouTube fallback separately, with pitch visibly unavailable and seek nudges retained.
+In Decks at 1024px or wider, open two local audio files with File or drag each onto a deck. Test independent play, cue, crossfade, master and channel levels. Move each pitch slider from -8% to +8% in 0.1% steps. Zero restores normal speed. Nudge with minus or plus (20 ms per local tap, repeat on hold). Tab to each timeline and test arrows (1 second), Page Up/Down (10 seconds), Home and End. Verify no interruption on failed replacement or when hiding the workspace. Check Mac Safari and Chrome with audible output. Check YouTube fallback separately, with pitch visibly unavailable and seek nudges retained.
 
 ### Mixer acceptance
 
