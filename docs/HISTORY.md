@@ -413,3 +413,9 @@ The click-only timeline now takes focus when a visible deck has a known duration
 A ready file can replace another without disabling the platter. Cancel the old gesture on track identity change, inactive workspace, blur or hidden document. Ignore a pointer that disappears before capture. Check a late release across replacement and after cancellation and blur, followed by a fresh quarter turn with deck B running. The Chrome harness uses real generated WAV playback and synthetic touch events with simulated pointer capture. Physical touch remains open.
 
 [W3C pointer capture and cancellation](https://www.w3.org/TR/pointerevents3/#setting-pointer-capture)
+
+### 2026-12-24 | R3 Windows command launcher
+
+Main 2d10a03 reported 14 production dependency findings including one critical. PR #29 also locked cross-spawn 7.0.6. Targeted npm update cross-spawn --package-lock-only --ignore-scripts changed only its entry to 7.1.2 within the ranges used by foreground-child and ESLint. Compared generated lockfile byte for byte. This addresses Windows process invocation in tooling. No evidence of browser command execution is implied. The production dependency audit also lists React Router, so do not classify the entire report as build tooling. Check the release PR for post-update counts. No Windows device test, database operation or credential change.
+
+GitHub advisories [batch files](https://github.com/advisories/GHSA-ghv9-86vm-4v8m), [quoting](https://github.com/advisories/GHSA-m6qr-m48x-3xhh), [command paths](https://github.com/advisories/GHSA-w3gc-668g-rf8f).
