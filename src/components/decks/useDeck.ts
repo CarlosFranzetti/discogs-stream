@@ -232,7 +232,7 @@ export function useDeck(options: {
       } else if (code === 5) {
         // A reused iframe can deliver CUED after another selection or Play.
         const id = stateRef.current.videoId;
-        if (!id || id !== cuedIdRef.current || playRequestedRef.current ||
+        if (!id || id !== cuedIdRef.current || playRequestedRef.current || previewRef.current ||
             (current !== 'loading' && current !== 'ready')) return;
         try {
           const url = readyPlayerRef.current?.getVideoUrl?.();
@@ -310,6 +310,8 @@ export function useDeck(options: {
                 retriedSameId: retriedIdRef.current === s.videoId,
               });
               if (plan === 'ignore' || !s.videoId) return;
+              previewRef.current = false;
+              clearPlayRequest();
               if (plan === 'retry-same') {
                 retriedIdRef.current = s.videoId;
                 const p = readyPlayerRef.current;
@@ -348,7 +350,7 @@ export function useDeck(options: {
       });
       return promise;
     },
-    [onPlayerState, update, clearPlayerTimeout, readSpeed],
+    [onPlayerState, update, clearPlayerTimeout, readSpeed, clearPlayRequest],
   );
 
   /** Resolve a video for `track` (skipping ones already found unplayable) and cue it. */
@@ -407,7 +409,9 @@ export function useDeck(options: {
   );
   cueRef.current = cue;
 
-  const canLoad = useCallback(() => stateRef.current.status !== 'playing' && !playRequestedRef.current, []);
+  // A held CUE can start sounding before the iframe reports PLAYING.
+  const canLoad = useCallback(() =>
+    stateRef.current.status !== 'playing' && !playRequestedRef.current && !previewRef.current, []);
 
   const load = useCallback(
     async (track: Track) => {
@@ -562,7 +566,7 @@ export function useDeck(options: {
 
   const eject = useCallback(() => {
     // A live deck is paused first; eject never cuts it.
-    if (stateRef.current.status === 'playing') return;
+    if (!canLoad()) return;
     tokenRef.current++;
     cuedIdRef.current = null;
     previewRef.current = false;
@@ -572,7 +576,7 @@ export function useDeck(options: {
     const p = readyPlayerRef.current;
     if (p && typeof p.stopVideo === 'function') p.stopVideo();
     update(EMPTY_STATE);
-  }, [update, clearWatch, clearNudge]);
+  }, [update, clearWatch, clearNudge, canLoad]);
 
   const mountRef = useCallback((el: HTMLDivElement | null) => {
     mountElRef.current = el;
