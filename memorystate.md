@@ -5,9 +5,9 @@
 > - Schedule in `.planning/ROADMAP.md`, feature backlog in `FUTURE.md`.
 > - **Finished-session detail** goes in `docs/HISTORY.md`. Add a dated entry there at the end of a session, never edit or delete old ones, then replace the oldest of the three summaries below.
 
-## Recovery checkpoint, 2026-12-23
+## Recovery checkpoint, 2026-12-24
 
-- PR #41 shipped at 3231a7f with 277 tests and keyboard timeline checks. R2 follow-up cancels platter drags on replacement and interruption. See release PR for results. Physical touch, Mac audio and live provider checks remain open.
+- PR #42 shipped at 2d10a03 with 277 tests and Chrome platter cancellation checks. R3 isolates cross-spawn 7.1.2. See the release PR for current audit counts and deployment evidence. Review remaining advisories separately, including React Router. Live provider and hardware checks remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 
@@ -20,7 +20,7 @@
 - **New function secret**: `DISCOGS_CALLBACK_ORIGINS` (extra allowed sign-in callback origins). The callback must be one of the app's exact origins and there is no pattern for preview deployments, so a preview needs its exact origin listed here to complete Discogs sign-in. Not set anywhere yet.
 - **Prod edge functions** (deployed by CI on 2026-12-04 at 20:56 UTC, after the first deploy run on the PR #24 merge failed to fetch the Supabase CLI): `discogs-api` v17, `discogs-auth` v15, `discogs-public` v19, `track-cache` v17, `youtube-search` v18, `youtube-rescan-weekly` v15, `invidious-audio` v12 and `yt-dlp-audio` v12 (`verify_jwt` true on those two, false on the rest); `track-media` v12 unchanged. Live checks on 2026-12-05: `discogs-auth` refuses a foreign callback with 400 `invalid_callback_url`; `discogs-api` answers 401 without a session. Since the deploy the logs show only 200s plus the expected `yt-dlp-audio` 501 and `invidious-audio` 502.
 - **Direct audio does not work in production**: every `invidious-audio` call returned 502 on 2026-11-30 (every Invidious and Piped instance failed); `yt-dlp-audio` returns 501 by design. The `<audio>` engine never engages, the pitch fader stays inactive, the client stops probing after three failures. Decks are a volume mixer on YouTube iframes with pitch locked.
-- **Health**: `npm test` 251 tests in 20 files pass; `tsc` clean (`npm run typecheck`); `npm run lint` 0 errors, 12 warnings; `npm run build` passes, main chunk 427 kB / 135 kB gzip (was 399 / 126 before this review work). `npm audit fix` could not be run (npm stops with an internal error in this checkout); the lockfile is untouched and 14 advisories (1 critical, 7 high, 6 moderate, all build tooling) remain.
+- **Health** Prior audit summaries are historical. Check the latest main CI production audit and release PR before assessing dependency risk. The audit includes runtime packages as well as tooling.
 - **Verified in headless Chromium** (phone 390x844, desktop 1440x900, backend blocked): queue panel, source switch, playlist editor with missing tracks, "Remove missing" and Undo, the cloud-save warning, decks surviving Crate to Decks, hiding the workspace and a resize to 900px (same iframe element, same loaded track, "Decks live" button), automatic skipping stopping after three unreachable searches with its message and no track marked non-working. With the live backend (demo crate) the first track resolved an id.
 - **NOT verified**: audible playback and real YouTube error handling (embeds answer "Video unavailable" in the sandbox); anything on a real iPhone; Discogs sign-in against the changed function; the sync path against a real account; Firefox keeping a hidden iframe playing; the deployed function changes beyond the two live checks above.
 - **Supabase side**: hardening deployed and live-verified 2026-07-17. Weekly rescan runs by pg_cron `0 4 * * 0`.
