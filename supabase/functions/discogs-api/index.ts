@@ -2,6 +2,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { verifySession } from "../_shared/session.ts";
 
+import { confirmedStamp } from "./stamp.ts";
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -157,10 +159,14 @@ serve(async (req) => {
     }
 
     if (action === 'stamp_sync') {
-      await supabase
+      const stamp = new Date().toISOString();
+      const { data, error } = await supabase
         .from('user_tokens')
-        .update({ last_sync_at: new Date().toISOString() })
-        .eq('username', username);
+        .update({ last_sync_at: stamp })
+        .eq('username', username)
+        .select('last_sync_at')
+        .single();
+      if (!confirmedStamp(stamp, data?.last_sync_at, error)) return jsonErr('stamp_sync_failed', 500);
       return json({ ok: true });
     }
 

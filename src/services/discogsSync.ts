@@ -40,6 +40,7 @@ export interface SyncResult {
   /** Rows that could not be written to the cloud cache (sync still counts as ok). */
   failedRows?: number;
   reconciliationPending?: boolean;
+  timestampPending?: boolean;
   failedSource?: 'collection' | 'wantlist';
   error?: string;
 }
@@ -218,7 +219,13 @@ export async function runDiscogsSync(
     }
 
     // ---- Stamp last_sync_at (server-side; user_tokens is RLS-locked) ----
-    await callDiscogsApi(session, username, 'stamp_sync');
+    try {
+      const stamp = await callDiscogsApi(session, username, 'stamp_sync') as { ok?: boolean };
+      if (stamp?.ok !== true) throw new Error('Unconfirmed timestamp');
+    } catch {
+      onProgress?.({ phase: 'done', collected: upserted, message: 'Sync time unconfirmed. Re-sync to retry.' });
+      return { ok: true, upserted, softDeleted, failedRows, timestampPending: true };
+    }
 
     onProgress?.({ phase: 'done', collected: upserted });
     return { ok: true, upserted, softDeleted, failedRows };

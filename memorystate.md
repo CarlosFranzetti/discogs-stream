@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-24
 
-- PR #46 shipped at 3d557e4 with 280 tests. R3 follow-up withholds the sync timestamp on incomplete release cleanup. See release PR for evidence. Real account sync, server timestamp persistence, live provider and physical monitoring remain open.
+- PR #47 shipped at ab84274 with 285 tests. R3 follow-up checks the stored sync time and warns without discarding saved tracks on failure. See the release PR for CI and deployment evidence. Real account sync, server timestamp persistence, live provider and physical monitoring remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

@@ -3,6 +3,8 @@ import { runDiscogsSync, type DiscogsSyncDeps } from './discogsSync';
 import type { TrackCacheRow } from '@/hooks/useTrackCache';
 import type { Track } from '@/types/track';
 
+import { confirmedStamp } from '../../supabase/functions/discogs-api/stamp';
+
 type Call = { action: string; params: Record<string, unknown> };
 
 const row = (source: TrackCacheRow['source'], releaseId: number): TrackCacheRow => ({
@@ -23,12 +25,14 @@ function setup(opts: {
   upsert?: (tracks: Track[]) => Promise<void>;
   /** A function build from before the source-scoped action existed. */
   olderFunction?: boolean;
+  stamp?: Response;
   acknowledgement?: Record<string, unknown>;
 }) {
   const calls: Call[] = [];
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as { action: string; params: Record<string, unknown> };
     calls.push({ action: body.action, params: body.params });
+    if (body.action === 'stamp_sync' && opts.stamp) return opts.stamp;
     let payload: unknown = { ok: true };
     if (body.action === 'collection_full') payload = { releases: opts.collection.map((id) => ({ id })) };
     if (body.action === 'wantlist_full') payload = { wants: opts.wantlist.map((id) => ({ id })) };
@@ -189,4 +193,29 @@ describe('runDiscogsSync upserts', () => {
     expect(res.failedRows).toBe(100);
     expect(res.upserted).toBe(50);
   });
+});
+
+it('requires a matching instant and a successful database response', () => {
+  const expected = '2026-12-24T12:00:00.123Z';
+  expect(confirmedStamp(expected, '2026-12-24T12:00:00.123+00:00', null)).toBe(true);
+  expect(confirmedStamp(expected, expected, { message: 'private detail' })).toBe(false);
+  expect(confirmedStamp(expected, undefined, null)).toBe(false);
+  expect(confirmedStamp(expected, '2026-12-24T12:00:00.122Z', null)).toBe(false);
+});
+
+it.each([
+  [500, '{"error":"private detail"}'],
+  [200, '{"ok":"true"}'],
+  [200, 'null'],
+  [200, 'invalid'],
+] as const)('retains writes after an unconfirmed stamp (%i, %s)', async (status, body) => {
+  const upsert = vi.fn(async () => {});
+  const { deps, calls } = setup({
+    collection: [1], wantlist: [], existing: [], upsert, stamp: new Response(body, { status }),
+  });
+  const result = await runDiscogsSync(deps);
+  expect(result).toMatchObject({ ok: true, upserted: 1, timestampPending: true });
+  expect(result.error).toBeUndefined();
+  expect(upsert).toHaveBeenCalledOnce();
+  expect(calls.filter(c => c.action === 'stamp_sync')).toHaveLength(1);
 });

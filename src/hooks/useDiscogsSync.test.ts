@@ -75,3 +75,14 @@ it('shows a partial cleanup warning and clears it on successful retry', async ()
   expect(hook.result.current.error).toBeNull();
   hook.unmount();
 });
+
+it('keeps saved tracks and clears the sync time warning after retry', async () => {
+  vi.mocked(runDiscogsSync).mockResolvedValueOnce({ ...ok, timestampPending: true }).mockResolvedValueOnce(ok);
+  const hook = renderHook(() => useDiscogsSync(props('a')));
+  await act(async () => hook.result.current.syncNow());
+  expect(hook.result.current.error).toBe('Could not confirm the sync time. Tap Re-sync to retry.');
+  expect(merge).toHaveBeenCalledOnce();
+  await act(async () => hook.result.current.syncNow());
+  expect(hook.result.current.error).toBeNull();
+  hook.unmount();
+});
