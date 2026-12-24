@@ -431,3 +431,9 @@ Vite 7.3.6 was configured for all interfaces. Raise the npm minimum and lock to 
 A single busy flag blocked auto-sync for a new empty library while the previous owner's request was pending. Scope browser progress, completion callbacks, rescan state and timestamps to the current login. Discard older status responses and unlock retry after rejection. Mock services and cache in tests. This does not cancel server work already submitted or verify live database isolation.
 
 [React guidance on stale responses](https://react.dev/reference/react/useEffect#fetching-data-with-effects)
+
+### 2026-12-24 | R3 partial release cleanup
+
+The client previously stamped success after a failed source-specific cleanup. Require the edge response to acknowledge the requested number of release IDs and report success. This count represents IDs submitted, not database rows affected. On failure retain saved tracks, warn and skip stamp_sync. Never widen a source-specific operation. Mock tests cover unsupported actions, incomplete responses, successful movement and retry. No live writes. Separate server follow-up remains because stamp_sync does not check the update error.
+
+[Fetch response handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch#checking_response_status)

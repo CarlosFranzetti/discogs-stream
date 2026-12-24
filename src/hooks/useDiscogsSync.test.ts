@@ -64,3 +64,14 @@ it('unlocks manual retry after an unexpected rejection without displaying raw er
   expect(merge).toHaveBeenCalledOnce();
   hook.unmount();
 });
+
+it('shows a partial cleanup warning and clears it on successful retry', async () => {
+  vi.mocked(runDiscogsSync).mockResolvedValueOnce({ ...ok, reconciliationPending: true }).mockResolvedValueOnce(ok);
+  const hook = renderHook(() => useDiscogsSync(props('a')));
+  await act(async () => hook.result.current.syncNow());
+  expect(hook.result.current.error).toContain('Tap Re-sync to retry');
+  expect(merge).toHaveBeenCalledOnce();
+  await act(async () => hook.result.current.syncNow());
+  expect(hook.result.current.error).toBeNull();
+  hook.unmount();
+});
