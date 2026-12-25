@@ -18,6 +18,7 @@ export interface DeckPanelProps {
   notice?: string | null;
   /** False while the decks are hidden: the platter stops animating. */
   active?: boolean;
+  split?: boolean;
 }
 
 const PITCH_REASON = 'Load a local audio file to use continuous pitch. YouTube only offers fixed speeds.';
@@ -36,7 +37,7 @@ function statusLine(state: DeckState): { text: string; error: boolean } | null {
   }
 }
 
-export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, notice = null, active = true }: DeckPanelProps) {
+export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, notice = null, active = true, split = false }: DeckPanelProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const local = 'pitch' in state;
   const speed = state.speed;
@@ -50,7 +51,8 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
   const { status, track, time, duration, cue, retryable } = state;
 
   const empty = status === 'empty' || status === 'resolving';
-  const inactive = empty || status === 'error' || (local && status === 'loading');
+  const blocked = split && 'processed' in state && !state.processed && status !== 'error' && status !== 'loading';
+  const inactive = blocked || empty || status === 'error' || (local && status === 'loading');
   const playing = status === 'playing';
   const line = 'switching' in state && state.switching
     ? { text: 'Checking stream… Play to keep file', error: false }
@@ -141,6 +143,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
+      {blocked && <p role="status" className="text-xs text-destructive">Mixer unavailable. Turn off Split Cue to play this file.</p>}
       {notice && (
         <p
           role="status"

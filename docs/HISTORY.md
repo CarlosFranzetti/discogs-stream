@@ -475,3 +475,9 @@ Local media supports manual continuous pitch in the tested range. Embedded YouTu
 Enter and Space previously used OS repeat and could nudge a replacement file. Use the pointer hold interval of 120 ms and ignore repeated keydowns. Stop on keyup, blur, hidden page, disable or track change. Support click-only activation separately. Test keyboard events with fake timers and generated audio in Chrome. Physical keyboards and assistive technology require separate checks.
 
 [W3C button keys](https://www.w3.org/WAI/ARIA/apg/patterns/button/) and [UI Events repeat](https://www.w3.org/TR/uievents/#dom-keyboardevent-repeat)
+
+## 2026-12-25 R4 unavailable split output
+
+A local file loaded while Split Cue was active could advance silently if Web Audio setup failed. Block Play and CUE for that deck, keep fallback volume at zero and require fresh playback in stereo. Guard against a queued native resume during the switch. Chrome tests simulate a failed AudioContext on A while B plays. No physical output failure or cable isolation claims.
+
+[Web Audio output channel capabilities](https://www.w3.org/TR/webaudio-1.0/#dom-audiodestinationnode-maxchannelcount)

@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-25
 
-- PR #52 shipped at 2d2c78e with 298 tests. Replay to playing event measured 2 ms in headless Chrome, excluding audio output. R4 follow-up aligns keyboard and pointer nudges. Live provider rates, real sync and physical monitoring remain open.
+- PR #53 shipped at 9cf05a4 with 302 tests. R4 follow-up prevents silent transport on a file without split routing. See release PR for browser evidence. Live provider rates, real sync and hardware monitoring remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

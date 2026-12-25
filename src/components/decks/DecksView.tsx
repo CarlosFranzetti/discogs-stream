@@ -270,7 +270,7 @@ export function DecksView({
       )}
 
       <div className="flex shrink-0 items-stretch gap-3">
-        <DeckPanel id="A" state={stateA} api={apiA} onDropTrackId={dropA} notice={notices.A} active={active} />
+        <DeckPanel split={mixer.split} id="A" state={stateA} api={apiA} onDropTrackId={dropA} notice={notices.A} active={active} />
         <Mixer
           {...mixer}
           localA={localA}
@@ -280,7 +280,7 @@ export function DecksView({
           levelA={volA / 100}
           levelB={volB / 100}
         />
-        <DeckPanel id="B" state={stateB} api={apiB} onDropTrackId={dropB} notice={notices.B} active={active} mirrored />
+        <DeckPanel split={mixer.split} id="B" state={stateB} api={apiB} onDropTrackId={dropB} notice={notices.B} active={active} mirrored />
       </div>
 
       <div className="min-h-[180px] flex-1">{active ? renderLibrary?.(libraryApi) : null}</div>

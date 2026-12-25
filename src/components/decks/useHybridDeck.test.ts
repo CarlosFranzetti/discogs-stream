@@ -344,3 +344,29 @@ it('leaves a latched cue at the natural end of the file', () => {
   expect(result.current[0]).toMatchObject({ status: 'ended', time: player.duration });
   unmount();
 });
+
+it('keeps a fallback file paused during split and requires fresh Play in stereo', () => {
+  vi.stubGlobal('AudioContext', class { constructor() { throw new Error('No output'); } });
+  const { api, player, result, unmount } = deck();
+  const eq = { High: 0, Mid: 0, Low: 0 };
+  act(() => {
+    api.setVolume(60);
+    api.route({ split: true, monitor: 1, eq });
+    api.play();
+    api.cuePress();
+    api.cueRelease();
+  });
+  expect(player.play).not.toHaveBeenCalled();
+  expect(player.volume).toBe(0);
+  player.paused = false;
+  act(() => player.onplay());
+  expect(player.pause).toHaveBeenCalledOnce();
+  expect(result.current[0].status).toBe('ready');
+  act(() => api.route({ split: false, monitor: 0, eq }));
+  expect(player.pause).toHaveBeenCalledTimes(2);
+  expect(player.volume).toBe(0.6);
+  expect(player.play).not.toHaveBeenCalled();
+  act(() => api.play());
+  expect(player.play).toHaveBeenCalledOnce();
+  unmount();
+});
