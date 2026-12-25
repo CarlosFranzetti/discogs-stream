@@ -56,17 +56,32 @@ export function channelGraph(context: BaseAudioContext, source: AudioNode) {
   };
 }
 
-export function connectFile(player: HTMLAudioElement) {
+export function connectFile(player: HTMLAudioElement, onInterrupted?: () => void) {
   const context = new AudioContext();
   try {
     // A stereo-capable destination can still be configured to sum both buses to mono.
     const { maxChannelCount, channelCount } = context.destination;
     if (!(maxChannelCount >= 2 && channelCount >= 2)) throw Error('Stereo output unavailable');
     const set = channelGraph(context, context.createMediaElementSource(player));
+    // New contexts may start suspended until the first user gesture.
+    let wasRunning = context.state === 'running';
+    context.onstatechange = () => {
+      const running = context.state === 'running';
+      if (wasRunning && !running) onInterrupted?.();
+      wasRunning = running;
+    };
     return {
       set,
-      resume: () => context.resume(),
-      close: () => { void context.close(); },
+      running: () => context.state === 'running',
+      resume: async () => {
+        await context.resume();
+        if (context.state === 'running') wasRunning = true;
+        else onInterrupted?.();
+      },
+      close: () => {
+        context.onstatechange = null;
+        if (context.state !== 'closed') void context.close();
+      },
     };
   } catch (error) {
     void context.close();

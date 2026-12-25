@@ -143,6 +143,18 @@ try {
       'Unexpected output frequencies, expected ' + aHz + ' and ' + bHz);
   };
   await checkTones(220 * 0.92, 330 * 1.08);
+  const [contextA, contextB] = taps.keys();
+  const interrupted = () => document.body.textContent.includes('Audio interrupted. Press Play to resume.');
+  const beforeSuspend = b.currentTime;
+  await contextA.suspend();
+  await wait(() => a.paused && interrupted() && byLabel('Play deck A'), 'Suspended graph kept playing');
+  const stopped = a.currentTime;
+  await wait(() => b.currentTime > beforeSuspend + 0.15, 'Other deck stalled');
+  if (Math.abs(a.currentTime - stopped) > 0.01 || contextB.state !== 'running') throw Error('Pause isolation');
+  byLabel('Play deck A').click();
+  await wait(() => contextA.state === 'running' && !interrupted() && a.currentTime > stopped + 0.1,
+    'Manual audio recovery');
+  await checkTones(220 * 0.92, 330 * 1.08);
   // Simulate a rejected setting while both real media elements continue playing.
   const rate = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'playbackRate');
   Object.defineProperty(a, 'playbackRate', {
@@ -254,6 +266,12 @@ try {
   const press = () => cue.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
   const release = () => cue.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
   press(); release(); // Store the paused position.
+  press();
+  await wait(() => !a.paused && a.currentTime > pos + 0.06, 'Preview before context suspension');
+  await contextA.suspend();
+  await wait(() => interrupted() && a.paused && Math.abs(a.currentTime - pos) < 0.01 && !b.paused,
+    'Suspended cue did not return');
+  release();
   press();
   await wait(() => !a.paused && a.currentTime > pos + 0.05, 'Cue preview');
   window.dispatchEvent(new Event('blur'));

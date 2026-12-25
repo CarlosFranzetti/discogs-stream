@@ -493,3 +493,9 @@ The iframe can report a browser refusal even for playVideo. The previous Play gu
 At file setup, check both active and maximum destination channel counts before connecting a media element. A mono destination could otherwise combine master and headphones. Chrome checks a deliberately configured mono destination on A while B plays. Offline Web Audio checks left-only and right-only input, unchanged stereo separation, half-amplitude downmix into each selected bus and silence on the other bus. These checks cannot detect downstream OS mono settings, changes after setup or physical cable bleed.
 
 [Web Audio destination](https://www.w3.org/TR/webaudio-1.0/#AudioDestinationNode) and [speaker downmix](https://www.w3.org/TR/webaudio-1.0/#down-mix)
+
+## 2026-12-25 R4 local audio context interruptions
+
+A running media element can lose output when its Web Audio context suspends. Pause only the affected transport, return a held preview to cue and require manual restart. Ignore initial suspension and detach the listener on disposal. Chrome exercises explicit context suspension with two generated WAVs, independent clocks and pitch after restart. This does not reproduce OS or physical device interruptions.
+
+[Web Audio suspension](https://www.w3.org/TR/webaudio-1.0/#dom-audiocontext-suspend) and [browser interruption states](https://developer.mozilla.org/en-US/docs/Web/API/BaseAudioContext/state)
