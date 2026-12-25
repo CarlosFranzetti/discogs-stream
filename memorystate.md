@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-25
 
-- PR #53 shipped at 9cf05a4 with 302 tests. R4 follow-up prevents silent transport on a file without split routing. See release PR for browser evidence. Live provider rates, real sync and hardware monitoring remain open.
+- PR #54 shipped at 68855ba with 303 tests and split fallback protection. R4 follow-up handles blocked iframe playback without automatic replay. See release PR for evidence. Live provider rates, real sync and physical monitoring remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 
