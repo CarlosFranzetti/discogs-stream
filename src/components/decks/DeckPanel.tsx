@@ -177,7 +177,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
             </p>
           )}
           {line && (
-            <p className={`flex items-center gap-2 text-xs ${line.error ? 'text-destructive' : 'text-muted-foreground'}`}>
+            <p role={line.error ? 'status' : undefined} className={`flex items-center gap-2 text-xs ${line.error ? 'text-destructive' : 'text-muted-foreground'}`}>
               <span className="truncate">{line.text}</span>
               {line.error && retryable && (
                 <button

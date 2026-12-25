@@ -481,3 +481,9 @@ Enter and Space previously used OS repeat and could nudge a replacement file. Us
 A local file loaded while Split Cue was active could advance silently if Web Audio setup failed. Block Play and CUE for that deck, keep fallback volume at zero and require fresh playback in stereo. Guard against a queued native resume during the switch. Chrome tests simulate a failed AudioContext on A while B plays. No physical output failure or cable isolation claims.
 
 [Web Audio output channel capabilities](https://www.w3.org/TR/webaudio-1.0/#dom-audiodestinationnode-maxchannelcount)
+
+## 2026-12-25 R4 blocked library playback
+
+The iframe can report a browser refusal even for playVideo. The previous Play guard waited for a timeout and held CUE remained pending until release. Clear pending intent on a block from the current player, retain the upload and show a manual retry message. Ignore events from another player and already playing decks. The event has no request identifier, so it cannot identify individual attempts on the same iframe. Tests simulate refusal and manual recovery. Live upload behavior and available speeds remain unverified.
+
+[YouTube IFrame API blocked playback](https://developers.google.com/youtube/iframe_api_reference#onAutoplayBlocked)

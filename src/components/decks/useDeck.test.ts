@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '@/types/track';
 
 interface FakeOpts {
-  events: { onPlaybackRateChange: () => void; onReady: (e: { target: unknown }) => void; onStateChange: (e: { data: number }) => void };
+  events: { onAutoplayBlocked: (event: { target: unknown }) => void; onPlaybackRateChange: () => void; onReady: (e: { target: unknown }) => void; onStateChange: (e: { data: number }) => void };
 }
 
 const players: FakePlayer[] = [];
@@ -61,6 +61,38 @@ beforeEach(() => {
 });
 
 describe('useDeck', () => {
+  it.each(['play', 'cuePress'] as const)('releases blocked %s without automatic retries', async action => {
+    const { hook, p } = await setup();
+    const api = hook.result.current[1];
+    act(() => { p.emit(5); api[action](); });
+    expect(api.canLoad()).toBe(false);
+    act(() => p.opts.events.onAutoplayBlocked({ target: p }));
+    expect(api.canLoad()).toBe(true);
+    expect(hook.result.current[0]).toMatchObject({
+      status: 'ready', error: 'Playback blocked. Press Play to retry.', videoId: 'vid1',
+    });
+    act(() => api.cueRelease());
+    expect(p.seekTo).not.toHaveBeenCalled();
+    expect(p.playVideo).toHaveBeenCalledOnce();
+    expect(p.cueVideoById).toHaveBeenCalledOnce();
+    act(() => { api.play(); p.emit(1); });
+    expect(hook.result.current[0]).toMatchObject({ status: 'playing', error: null });
+    expect(api.canLoad()).toBe(false);
+    hook.unmount();
+  });
+
+  it('ignores blocked events from another deck or after a preview starts', async () => {
+    const { hook, p } = await setup();
+    const api = hook.result.current[1];
+    act(() => { p.emit(5); api.cuePress(); p.opts.events.onAutoplayBlocked({ target: {} }); });
+    expect(api.canLoad()).toBe(false);
+    act(() => { p.emit(1); p.opts.events.onAutoplayBlocked({ target: p }); });
+    expect(hook.result.current[0]).toMatchObject({ status: 'playing', error: null });
+    act(() => api.cueRelease());
+    expect(p.seekTo).toHaveBeenCalledOnce();
+    hook.unmount();
+  });
+
   it('reads supported and applied rates per upload and clears stale speed', async () => {
     const { hook, p } = await setup();
     act(() => p.emit(5));

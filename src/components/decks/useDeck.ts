@@ -268,6 +268,17 @@ export function useDeck(options: {
         child.style.height = '100%';
         host.appendChild(child);
         playerTimeoutRef.current = setTimeout(() => reject(new Error('Player timed out')), PLAYER_TIMEOUT_MS);
+        // This event carries a player target, but no error code or video ID.
+        const onAutoplayBlocked = (event: { target: unknown }) => {
+          const player = readyPlayerRef.current;
+          const state = stateRef.current;
+          if (!player || event.target !== player || state.status === 'playing' ||
+              !state.videoId || state.videoId !== cuedIdRef.current ||
+              (!playRequestedRef.current && !previewRef.current)) return;
+          clearPlayRequest();
+          previewRef.current = false;
+          update({ error: 'Playback blocked. Press Play to retry.' });
+        };
         rawPlayerRef.current = new yt.Player(child, {
           height: '100%',
           width: '100%',
@@ -284,6 +295,7 @@ export function useDeck(options: {
             origin: window.location.origin,
           },
           events: {
+            ...{ onAutoplayBlocked },
             onReady: (event) => {
               if (settled) return;
               const p = event.target as unknown as PlayerMethods;
