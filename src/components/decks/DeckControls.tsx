@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import type { PointerEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 const NUDGE_REPEAT_MS = 120;
 
@@ -29,12 +29,14 @@ export function HoldButton({
   children: ReactNode;
 }) {
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const held = useRef<string | null>(null);
   const stepRef = useRef(onStep);
   useEffect(() => {
     stepRef.current = onStep;
   });
   const stop = useCallback(() => {
-    if (timer.current) clearInterval(timer.current);
+    held.current = null;
+    if (timer.current !== null) clearInterval(timer.current);
     timer.current = null;
   }, []);
   useEffect(() => {
@@ -49,9 +51,10 @@ export function HoldButton({
   }, [stop]);
   // A held nudge belongs to one loaded track, even on same-name file swaps.
   useLayoutEffect(() => stop, [disabled, track, stop]);
-  const start = (e: PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return;
-    stop();
+  const stopPointer = () => { if (held.current === 'pointer') stop(); };
+  const start = (source: string) => {
+    if (disabled || held.current !== null) return;
+    held.current = source;
     stepRef.current();
     timer.current = setInterval(() => stepRef.current(), NUDGE_REPEAT_MS);
   };
@@ -62,16 +65,23 @@ export function HoldButton({
       title={label}
       disabled={disabled}
       className={BTN}
-      onPointerDown={start}
+      onPointerDown={e => { if (e.button === 0) start('pointer'); }}
+      onClick={e => { if (e.detail === 0 && !held.current) stepRef.current(); }}
       onBlur={stop}
-      onLostPointerCapture={stop}
-      onPointerUp={stop}
-      onPointerLeave={stop}
-      onPointerCancel={stop}
+      onLostPointerCapture={stopPointer}
+      onPointerUp={stopPointer}
+      onPointerLeave={stopPointer}
+      onPointerCancel={stopPointer}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          stepRef.current();
+          if (!e.repeat) start(e.key);
+        }
+      }}
+      onKeyUp={e => {
+        if (e.key === held.current) {
+          e.preventDefault();
+          stop();
         }
       }}
     >
