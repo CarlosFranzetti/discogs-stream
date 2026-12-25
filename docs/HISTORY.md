@@ -469,3 +469,9 @@ A held preview previously cleared its hold at file end and left the playhead the
 Local media supports manual continuous pitch in the tested range. Embedded YouTube playback exposes upload-specific rates and can adjust unsupported requests. Keep its controls limited to reported capabilities. Live upload rates remain unverified.
 
 [HTML media end conditions](https://html.spec.whatwg.org/multipage/media.html#ended-playback) and [YouTube playback rates](https://developers.google.com/youtube/iframe_api_reference#Playback_rate)
+
+## 2026-12-25 R4 keyboard nudges
+
+Enter and Space previously used OS repeat and could nudge a replacement file. Use the pointer hold interval of 120 ms and ignore repeated keydowns. Stop on keyup, blur, hidden page, disable or track change. Support click-only activation separately. Test keyboard events with fake timers and generated audio in Chrome. Physical keyboards and assistive technology require separate checks.
+
+[W3C button keys](https://www.w3.org/WAI/ARIA/apg/patterns/button/) and [UI Events repeat](https://www.w3.org/TR/uievents/#dom-keyboardevent-repeat)

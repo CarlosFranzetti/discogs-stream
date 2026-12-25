@@ -206,6 +206,19 @@ try {
   await seekKey('Home', 0);
   await seekKey('ArrowRight', 1);
   const pos = a.currentTime;
+  const back = byLabel('Nudge deck A back');
+  back.focus();
+  const nudgeKey = (type, repeat = false) => back.dispatchEvent(new KeyboardEvent(type,
+    { key: ' ', code: 'Space', bubbles: true, cancelable: true, repeat }));
+  nudgeKey('keydown');
+  nudgeKey('keydown', true);
+  if (Math.abs(a.currentTime - pos + 0.02) > 0.002) throw Error('Duplicate keyboard nudge');
+  await wait(() => a.currentTime < pos - 0.035, 'Keyboard hold');
+  nudgeKey('keyup');
+  const stoppedAt = a.currentTime;
+  await new Promise(resolve => setTimeout(resolve, 180));
+  if (Math.abs(a.currentTime - stoppedAt) > 0.002 || b.paused) throw Error('Keyboard nudge release');
+  a.currentTime = pos;
   for (const direction of ['back','forward']) {
     const btn = byLabel('Nudge deck A ' + direction);
     btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
