@@ -15,6 +15,9 @@ export interface FileDeck extends DeckState {
   pitch: number;
 }
 
+const speedWarning = 'Browser could not apply that speed.';
+const pitchPercent = (rate: number) => Math.round((rate - 1) * 1000) / 10;
+
 /** Each deck owns one local transport. Files never enter the library or sync. */
 export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck | DeckState, HybridApi] {
   const [stream, remote] = useDeck(options);
@@ -148,6 +151,14 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         }
         update({ duration: player.duration, status: 'ready' });
       };
+      player.onratechange = () => {
+        // Read the current value when the queued event arrives, including native changes.
+        const state = current.current;
+        if (audio.current !== player || !state || !Number.isFinite(player.playbackRate)) return;
+        const pitch = pitchPercent(player.playbackRate);
+        if (pitch === state.pitch) return; // Keep a synchronous rejection warning.
+        update({ pitch, ...(state.error === speedWarning ? { error: null } : {}) });
+      };
       player.ontimeupdate = () => {
         if (audio.current === player) update({ time: player.currentTime });
       };
@@ -250,17 +261,16 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       setPitch(value) {
         if (!audio.current || !Number.isFinite(value)) return;
         const pitch = Math.round(Math.min(8, Math.max(-8, value)) * 10) / 10;
-        const warning = 'Browser could not apply that speed.';
         try {
           audio.current.playbackRate = 1 + pitch / 100;
         } catch {
-          update({ error: warning });
+          update({ error: speedWarning });
           return;
         }
-        const actual = Math.round((audio.current.playbackRate - 1) * 1000) / 10;
+        const actual = pitchPercent(audio.current.playbackRate);
         update({
           pitch: actual,
-          ...(actual !== pitch ? { error: warning } : current.current?.error === warning ? { error: null } : {}),
+          ...(actual !== pitch ? { error: speedWarning } : current.current?.error === speedWarning ? { error: null } : {}),
         });
       },
       route(settings) {

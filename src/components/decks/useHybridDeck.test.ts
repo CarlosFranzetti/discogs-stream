@@ -34,6 +34,7 @@ class FakeAudio {
   playbackRate = 1;
   preservesPitch = true;
   paused = true;
+  onratechange = () => {};
   onplay = () => {};
   oncanplay = () => {};
   onloadedmetadata = () => {};
@@ -237,6 +238,8 @@ it('keeps playing and displays the accepted speed if the browser limits pitch', 
   });
   act(() => { api.play(); api.setPitch(8); });
   expect(result.current[0]).toMatchObject({ pitch: 5, error: expect.stringContaining('speed') });
+  act(() => player.onratechange());
+  expect(result.current[0]).toMatchObject({ pitch: 5, error: expect.stringContaining('speed') });
   act(() => api.setPitch(-8));
   expect(result.current[0]).toMatchObject({ pitch: 5, status: 'playing', error: expect.stringContaining('speed') });
   act(() => api.setPitch(0));
@@ -267,5 +270,18 @@ it('abandons a staged library cue when the browser resumes the file', async () =
   act(() => emitState(5));
   expect(result.current[0]).toMatchObject({ status: 'playing', switching: false, track: { title: 'a.wav' } });
   expect(revoke).not.toHaveBeenCalled();
+  unmount();
+});
+
+it('tracks native speed changes and ignores late events from an ejected file', () => {
+  const { api, player, result, unmount } = deck();
+  act(() => { api.play(); api.setPitch(-8); });
+  player.playbackRate = 1.036;
+  act(() => player.onratechange());
+  expect(result.current[0]).toMatchObject({ pitch: 3.6, status: 'playing' });
+  expect(player.pause).not.toHaveBeenCalled();
+  act(() => { api.pause(); api.eject(); api.loadFile(new File([], 'next.wav')); });
+  act(() => player.onratechange());
+  expect(result.current[0]).toMatchObject({ pitch: 0, track: { title: 'next.wav' } });
   unmount();
 });

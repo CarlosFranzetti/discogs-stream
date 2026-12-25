@@ -133,8 +133,14 @@ try {
   await wait(warned, 'Missing live speed warning');
   if (a.paused || b.paused || byLabel('Deck A pitch').value !== '-8') throw Error('Rejected pitch disrupted mix');
   delete a.playbackRate;
+  // Change the media element directly, without the React slider.
+  a.playbackRate = 1.04;
+  await wait(() => byLabel('Deck A pitch').value === '4' &&
+    byLabel('Deck A pitch').getAttribute('aria-valuetext') === '4.0 percent', 'Native rate change');
+  if (a.paused || b.paused || b.playbackRate !== 1.08) throw Error('Native speed change disturbed mix');
+  await checkTones(220 * 1.04, 330 * 1.08);
   byLabel('Reset deck A pitch').click();
-  await wait(() => !warned(), 'Speed warning remained after reset');
+  await wait(() => !warned() && byLabel('Deck A pitch').value === '0' && a.playbackRate === 1, 'Speed reset failed');
   await checkTones(220, 330 * 1.08);
   slider('Deck A pitch', -8);
   await checkTones(220 * 0.92, 330 * 1.08);
