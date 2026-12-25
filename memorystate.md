@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-24
 
-- PR #49 shipped at 0f277db with 293 tests and buffering CUE protection. Local pitch follow-up listens for native rate changes. See the release PR for evidence. Live provider speeds, physical monitoring and real sync remain open.
+- PR #50 shipped at 064926e with 294 tests and native rate feedback. Desktop follow-up returns interrupted local previews to cue and ignores stale play rejections. See release PR for evidence. Real sync, provider rates and physical monitoring remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

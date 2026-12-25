@@ -455,3 +455,9 @@ A held CUE requested playback before the iframe reported playing. Load and eject
 The slider read back speed only after an app adjustment. Listen for queued ratechange events on the active file and ignore stale events from retired files. Keep the manual control at ±8% and do not write back on native changes. Chrome regression changes A directly to +4%, checks the accessible value and both generated tones with B at +8%, then resets A. No provider or physical output claims.
 
 [HTML media playback rates and queued events](https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate)
+
+## 2026-12-24 Native pause during local cue
+
+Handle a file's pause event before its pending play promise can reject. Return an unlatched preview to cue immediately, preserve a latched position and ignore queued pauses after resume. Hook tests simulate delayed rejection and stale events. Chrome uses generated WAVs and calls pause on A during a held cue while B continues. Device interruptions require separate verification.
+
+[HTML media pause steps](https://html.spec.whatwg.org/multipage/media.html#internal-pause-steps)
