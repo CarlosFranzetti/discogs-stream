@@ -449,3 +449,9 @@ After #47, require the authenticated username's existing update to return one ma
 A held CUE requested playback before the iframe reported playing. Load and eject now share a guard covering the hold, pending Play and confirmed playback. Ignore late CUED during preview and clear pending intent on handled player errors. Simulated buffering tests cover release and Play latch. No provider speed changes. Live uploads and physical audio remain unverified.
 
 [YouTube iframe player states](https://developers.google.com/youtube/iframe_api_reference#onStateChange)
+
+## 2026-12-24 Local playback rate feedback
+
+The slider read back speed only after an app adjustment. Listen for queued ratechange events on the active file and ignore stale events from retired files. Keep the manual control at ±8% and do not write back on native changes. Chrome regression changes A directly to +4%, checks the accessible value and both generated tones with B at +8%, then resets A. No provider or physical output claims.
+
+[HTML media playback rates and queued events](https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate)
