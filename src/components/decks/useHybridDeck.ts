@@ -163,10 +163,16 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         if (audio.current === player) update({ time: player.currentTime });
       };
       player.onended = () => {
-        if (audio.current === player) {
+        const state = current.current;
+        if (audio.current !== player || !state || !player.ended || player.error) return;
+        attempt.current++;
+        if (preview.current) {
           preview.current = false;
-          update({ status: 'ended', time: player.duration });
+          player.currentTime = state.cue;
+          update({ status: 'paused', time: state.cue });
+          return;
         }
+        update({ status: 'ended', time: player.duration });
       };
       player.onerror = () => {
         if (audio.current === player) {

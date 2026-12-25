@@ -231,7 +231,17 @@ try {
     'Native pause did not return held cue');
   release();
   press();
-  await wait(() => !a.paused && byLabel('Pause deck A'), 'Preview after native pause');
+  await wait(() => !a.paused && a.currentTime > pos + 0.05, 'Preview after native pause');
+  a.currentTime = a.duration - 0.15;
+  await wait(() => a.paused && !a.seeking && Math.abs(a.currentTime - pos) < 0.01 && !b.paused,
+    'Completed preview did not return to cue');
+  release();
+  let replayMs;
+  a.addEventListener('playing', () => { replayMs = Math.round(performance.now() - startReplay); }, { once: true });
+  const startReplay = performance.now();
+  press();
+  await wait(() => Number.isFinite(replayMs) && !a.paused && byLabel('Pause deck A') && !b.paused,
+    'Replay after completed preview');
   window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', bubbles: true }));
   release();
   window.dispatchEvent(new Event('blur'));
@@ -336,6 +346,6 @@ try {
   if (!last.hasAttribute('src') || requests !== 1 || b.paused) throw Error('Failed source swap');
   byLabel('Play deck A').click();
   await wait(() => !last.paused && !b.paused, 'Resume original file');
-  await report('PASS');
+  await report('PASS ' + replayMs);
 } catch (error) { await report(String(error) + ' ' + error.stack); }
 </script></body></html>

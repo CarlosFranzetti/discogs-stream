@@ -461,3 +461,11 @@ The slider read back speed only after an app adjustment. Listen for queued ratec
 Handle a file's pause event before its pending play promise can reject. Return an unlatched preview to cue immediately, preserve a latched position and ignore queued pauses after resume. Hook tests simulate delayed rejection and stale events. Chrome uses generated WAVs and calls pause on A during a held cue while B continues. Device interruptions require separate verification.
 
 [HTML media pause steps](https://html.spec.whatwg.org/multipage/media.html#internal-pause-steps)
+
+## 2026-12-25 R4 end-of-file cue recovery
+
+A held preview previously cleared its hold at file end and left the playhead there. Return to the saved cue only for previews. Keep normal and latched playback at the end. Ignore stale end events after replay. Chrome seeks A near the end while B runs and measures the next press to the playing event using generated WAVs. This measures browser dispatch, not audible latency.
+
+Local media supports manual continuous pitch in the tested range. Embedded YouTube playback exposes upload-specific rates and can adjust unsupported requests. Keep its controls limited to reported capabilities. Live upload rates remain unverified.
+
+[HTML media end conditions](https://html.spec.whatwg.org/multipage/media.html#ended-playback) and [YouTube playback rates](https://developers.google.com/youtube/iframe_api_reference#Playback_rate)
