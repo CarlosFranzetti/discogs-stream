@@ -297,6 +297,20 @@ try {
   }
   byLabel('Eject deck A').click();
   await wait(() => !a.hasAttribute('src') && !b.paused, 'Eject isolation');
+  const originalContext = window.AudioContext;
+  try {
+    window.AudioContext = class { constructor() { throw Error('Simulated output failure'); } };
+    replaceA(wav(440));
+  } finally {
+    window.AudioContext = originalContext;
+  }
+  await wait(() => document.body.textContent.includes('Turn off Split Cue to play this file'), 'Missing split warning');
+  const fallback = players.at(-1);
+  if (!byLabel('Play deck A').disabled || !byLabel('Deck A cue').disabled) throw Error('Fallback controls enabled');
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', bubbles: true }));
+  if (!fallback.paused || fallback.volume !== 0 || b.paused) throw Error('Fallback split protection');
+  byLabel('Eject deck A').click();
+  await wait(() => !fallback.hasAttribute('src'), 'Eject unavailable mixer');
   replaceA(wav(440));
   await wait(() => !byLabel('Deck A pitch').disabled, 'Reload after eject');
   const heldNudge = byLabel('Nudge deck A forward');
