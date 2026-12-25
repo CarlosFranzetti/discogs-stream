@@ -122,7 +122,14 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
     function install(file: File, player: HTMLAudioElement, ready: boolean) {
       let nextGraph: ReturnType<typeof connectFile> | null = null;
       try {
-        nextGraph = connectFile(player);
+        nextGraph = connectFile(player, () => {
+          const state = current.current;
+          if (audio.current !== player || state?.status !== 'playing' || player.ended || player.error) return;
+          const returnToCue = preview.current;
+          pause();
+          if (returnToCue) seek(state.cue);
+          update({ error: 'Audio interrupted. Press Play to resume.' });
+        });
       } catch {
         if (ready && graph.current) {
           cancelPending();
@@ -189,6 +196,11 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         if (audio.current !== player || player.paused || player.ended || player.error) return;
         const state = current.current;
         if (!state?.duration || state.status === 'playing' || state.status === 'error') return;
+        if (graph.current && !graph.current.running()) {
+          player.pause();
+          update({ error: 'Audio interrupted. Press Play to resume.' });
+          return;
+        }
         if (splitUnavailable()) {
           player.pause();
           return;
