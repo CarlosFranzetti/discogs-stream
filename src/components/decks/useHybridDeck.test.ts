@@ -35,6 +35,8 @@ class FakeAudio {
   preservesPitch = true;
   paused = true;
   onratechange = () => {};
+  ended = false;
+  onended = () => {};
   onpause = () => {};
   onplay = () => {};
   oncanplay = () => {};
@@ -314,5 +316,31 @@ it('ignores a queued pause after resume and preserves the position of a latched 
   player.paused = true;
   act(() => { player.onpause(); api.cueRelease(); });
   expect(result.current[0]).toMatchObject({ status: 'paused', time: 3 });
+  unmount();
+});
+
+it('returns a completed preview to cue and ignores a delayed end after replay', () => {
+  const { api, player, result, unmount } = deck();
+  player.currentTime = 12;
+  act(() => { api.cuePress(); api.cueRelease(); api.cuePress(); });
+  player.currentTime = player.duration;
+  player.ended = true;
+  act(() => { player.onended(); api.cueRelease(); });
+  expect(player.currentTime).toBe(12);
+  expect(result.current[0]).toMatchObject({ status: 'paused', time: 12, cue: 12 });
+  player.ended = false;
+  act(() => { api.cuePress(); player.onended(); });
+  expect(api.canLoad()).toBe(false);
+  act(() => api.cueRelease());
+  unmount();
+});
+
+it('leaves a latched cue at the natural end of the file', () => {
+  const { api, player, result, unmount } = deck();
+  act(() => { api.cuePress(); api.toggle(); });
+  player.currentTime = player.duration;
+  player.ended = true;
+  act(() => { player.onended(); api.cueRelease(); });
+  expect(result.current[0]).toMatchObject({ status: 'ended', time: player.duration });
   unmount();
 });

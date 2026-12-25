@@ -38,7 +38,9 @@ try {
   browser.on('exit', code => result.reject(new Error('Browser exited ' + code)));
   timer = setTimeout(() => result.reject(new Error('Deck test timed out')), 45000);
   const report = await result.promise;
-  if (report !== 'PASS') throw new Error(report);
+  const timing = /^PASS (\d{1,5})$/.exec(report);
+  if (!timing) throw new Error(report);
+  console.log('Cue replay to playing event (ms):', timing[1]);
   console.log('PASS: two WAV clocks, measured pitch and live reset, mixer, six EQ controls, filter response, split cue levels and switching, held nudge replacement, reset, cue interruption, latch, live eject, short workspace, bad and valid file swaps, split source guard, unavailable library track');
 } finally {
   clearTimeout(timer);
