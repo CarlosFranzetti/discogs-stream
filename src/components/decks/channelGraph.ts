@@ -59,7 +59,9 @@ export function channelGraph(context: BaseAudioContext, source: AudioNode) {
 export function connectFile(player: HTMLAudioElement) {
   const context = new AudioContext();
   try {
-    if (context.destination.maxChannelCount < 2) throw Error('Stereo output unavailable');
+    // A stereo-capable destination can still be configured to sum both buses to mono.
+    const { maxChannelCount, channelCount } = context.destination;
+    if (!(maxChannelCount >= 2 && channelCount >= 2)) throw Error('Stereo output unavailable');
     const set = channelGraph(context, context.createMediaElementSource(player));
     return {
       set,

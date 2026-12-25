@@ -487,3 +487,9 @@ A local file loaded while Split Cue was active could advance silently if Web Aud
 The iframe can report a browser refusal even for playVideo. The previous Play guard waited for a timeout and held CUE remained pending until release. Clear pending intent on a block from the current player, retain the upload and show a manual retry message. Ignore events from another player and already playing decks. The event has no request identifier, so it cannot identify individual attempts on the same iframe. Tests simulate refusal and manual recovery. Live upload behavior and available speeds remain unverified.
 
 [YouTube IFrame API blocked playback](https://developers.google.com/youtube/iframe_api_reference#onAutoplayBlocked)
+
+## 2026-12-25 R4 stereo and split output validation
+
+At file setup, check both active and maximum destination channel counts before connecting a media element. A mono destination could otherwise combine master and headphones. Chrome checks a deliberately configured mono destination on A while B plays. Offline Web Audio checks left-only and right-only input, unchanged stereo separation, half-amplitude downmix into each selected bus and silence on the other bus. These checks cannot detect downstream OS mono settings, changes after setup or physical cable bleed.
+
+[Web Audio destination](https://www.w3.org/TR/webaudio-1.0/#AudioDestinationNode) and [speaker downmix](https://www.w3.org/TR/webaudio-1.0/#down-mix)

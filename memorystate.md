@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-25
 
-- PR #54 shipped at 68855ba with 303 tests and split fallback protection. R4 follow-up handles blocked iframe playback without automatic replay. See release PR for evidence. Live provider rates, real sync and physical monitoring remain open.
+- PR #55 shipped at fe0281e with 306 tests. R4 follow-up checks active output channels and renders each stereo side independently. See release PR for evidence. OS mono processing, physical isolation, Safari, provider rates and live sync remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

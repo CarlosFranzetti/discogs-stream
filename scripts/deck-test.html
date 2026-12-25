@@ -86,6 +86,28 @@ try {
       }
     }
   }
+  // Independent left and right signals expose channel swaps or an accidental mono default.
+  for (const [mode, volume, monitor] of [['stereo', 0.8, 1], ['master', 0.8, 0], ['cue', 0, 0.4]]) {
+    const context = new OfflineAudioContext(2, 4800, 48000);
+    const source = context.createBufferSource();
+    source.buffer = context.createBuffer(2, 4800, 48000);
+    source.buffer.getChannelData(0).fill(0.5, 0, 2400);
+    source.buffer.getChannelData(1).fill(-0.25, 2400);
+    const route = channelGraph(context, source);
+    route(volume, { eq: { High: 0, Mid: 0, Low: 0 }, split: mode !== 'stereo', monitor });
+    source.start();
+    const rendered = await context.startRendering();
+    for (const [frame, input] of [[1200, 0.5], [3600, -0.25]]) {
+      const expected = mode === 'stereo'
+        ? (frame < 2400 ? [input * volume, 0] : [0, input * volume])
+        : [input * volume / 2, input * monitor / 2];
+      for (const channel of [0, 1]) {
+        const actual = rendered.getChannelData(channel)[frame];
+        if (!(Math.abs(actual - expected[channel]) < 0.0001))
+          throw Error(mode + ' channel ' + channel + ' frame ' + frame + ' returned ' + actual);
+      }
+    }
+  }
   const players = [];
   const NativeAudio = window.Audio;
   window.Audio = function() { const p = new NativeAudio(); players.push(p); return p; };
@@ -298,6 +320,25 @@ try {
   byLabel('Eject deck A').click();
   await wait(() => !a.hasAttribute('src') && !b.paused, 'Eject isolation');
   const originalContext = window.AudioContext;
+  let monoContext;
+  try {
+    window.AudioContext = class extends originalContext {
+      constructor() {
+        super();
+        this.destination.channelCount = 1;
+        monoContext = this;
+      }
+    };
+    replaceA(wav(440));
+  } finally {
+    window.AudioContext = originalContext;
+  }
+  await wait(() => document.body.textContent.includes('Turn off Split Cue to play this file'), 'Mono split guard');
+  const monoFile = players.at(-1);
+  if (!(monoContext.destination.maxChannelCount >= 2 && monoContext.destination.channelCount === 1) ||
+      !monoFile.paused || monoFile.volume !== 0 || b.paused) throw Error('Mono fallback isolation');
+  byLabel('Eject deck A').click();
+  await wait(() => !monoFile.hasAttribute('src'), 'Eject mono fallback');
   try {
     window.AudioContext = class { constructor() { throw Error('Simulated output failure'); } };
     replaceA(wav(440));
