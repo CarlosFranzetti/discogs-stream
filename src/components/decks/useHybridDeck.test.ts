@@ -35,6 +35,7 @@ class FakeAudio {
   preservesPitch = true;
   paused = true;
   onratechange = () => {};
+  onpause = () => {};
   onplay = () => {};
   oncanplay = () => {};
   onloadedmetadata = () => {};
@@ -283,5 +284,35 @@ it('tracks native speed changes and ignores late events from an ejected file', (
   act(() => { api.pause(); api.eject(); api.loadFile(new File([], 'next.wav')); });
   act(() => player.onratechange());
   expect(result.current[0]).toMatchObject({ pitch: 0, track: { title: 'next.wav' } });
+  unmount();
+});
+
+it('returns a native pause to cue before a pending play rejection arrives', async () => {
+  const { api, player, result, unmount } = deck();
+  let rejectPlay!: (reason: Error) => void;
+  player.play.mockImplementationOnce(() => new Promise<void>((_, reject) => { rejectPlay = reject; }));
+  player.currentTime = 12;
+  act(() => { api.cuePress(); api.cueRelease(); api.cuePress(); });
+  player.currentTime = 13;
+  act(() => player.onpause());
+  expect(player.currentTime).toBe(12);
+  await act(async () => rejectPlay(new DOMException('Interrupted', 'AbortError')));
+  expect(result.current[0]).toMatchObject({ status: 'paused', time: 12, error: null });
+  act(() => { api.seek(20); api.cueRelease(); });
+  expect(player.currentTime).toBe(20);
+  unmount();
+});
+
+it('ignores a queued pause after resume and preserves the position of a latched cue', () => {
+  const { api, player, result, unmount } = deck();
+  act(() => api.cuePress());
+  player.currentTime = 3;
+  player.paused = false;
+  act(() => player.onpause());
+  expect(result.current[0].status).toBe('playing');
+  act(() => api.toggle());
+  player.paused = true;
+  act(() => { player.onpause(); api.cueRelease(); });
+  expect(result.current[0]).toMatchObject({ status: 'paused', time: 3 });
   unmount();
 });

@@ -225,7 +225,13 @@ try {
   await wait(() => a.paused && Math.abs(a.currentTime - pos) < 0.01 && !b.paused, 'Interrupted preview');
   release();
   press();
-  await wait(() => !a.paused && byLabel('Pause deck A'), 'Second preview');
+  await wait(() => !a.paused && a.currentTime > pos + 0.08, 'Preview before native pause');
+  a.pause();
+  await wait(() => a.paused && byLabel('Play deck A') && Math.abs(a.currentTime - pos) < 0.01 && !b.paused,
+    'Native pause did not return held cue');
+  release();
+  press();
+  await wait(() => !a.paused && byLabel('Pause deck A'), 'Preview after native pause');
   window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', bubbles: true }));
   release();
   window.dispatchEvent(new Event('blur'));

@@ -185,8 +185,15 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         update({ status: 'playing', time: player.currentTime, error: null });
       };
       player.onpause = () => {
-        if (audio.current === player && player.paused && !player.ended && current.current?.status === 'playing')
-          update({ status: 'paused', time: player.currentTime });
+        const state = current.current;
+        if (audio.current !== player || !player.paused || player.ended || player.error || state?.status !== 'playing') return;
+        // Native pause can reject the pending play promise after this event.
+        attempt.current++;
+        if (preview.current) {
+          preview.current = false;
+          player.currentTime = state.cue;
+        }
+        update({ status: 'paused', time: player.currentTime });
       };
       if (!ready) player.src = URL.createObjectURL(file);
     }
