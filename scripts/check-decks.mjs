@@ -41,7 +41,7 @@ try {
   const timing = /^PASS (\d{1,5})$/.exec(report);
   if (!timing) throw new Error(report);
   console.log('Cue replay to playing event (ms):', timing[1]);
-  console.log('PASS: two WAV clocks, measured pitch and live reset, mixer, six EQ controls, filter response, split cue levels and switching, held nudge replacement, reset, cue interruption, latch, live eject, short workspace, bad and valid file swaps, split source guard, unavailable library track');
+  console.log('PASS: two WAV clocks, measured pitch and live reset, mixer, six EQ controls, filter response, stereo channel identity, mono output guard, split cue levels and switching, held nudge replacement, reset, cue interruption, latch, live eject, short workspace, bad and valid file swaps, split source guard, unavailable library track');
 } finally {
   clearTimeout(timer);
   browser?.kill();
