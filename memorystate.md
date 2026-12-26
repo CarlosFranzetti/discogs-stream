@@ -5,9 +5,9 @@
 > - Schedule in `.planning/ROADMAP.md`, feature backlog in `FUTURE.md`.
 > - **Finished-session detail** goes in `docs/HISTORY.md`. Add a dated entry there at the end of a session, never edit or delete old ones, then replace the oldest of the three summaries below.
 
-## Recovery checkpoint, 2026-12-25
+## Recovery checkpoint, 2026-12-26
 
-- PR #58 shipped at 06cb150 with 312 tests and fine local cue placement. R4 follow-up protects confirmed library buffering beyond four seconds. See release PR for evidence. Live sync, provider rates, physical isolation and Safari remain open.
+- PR #59 shipped at cf36175 with 315 tests. Main Chrome passed on retry after a nudge timeout. R4 separates fixture reset from rapid seeks and checks B advances. See release PR for evidence. Live sync, provider rates, physical isolation and Safari remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 
