@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-26
 
-- PR #61 shipped at a764d63 with 321 tests. R4 follow-up protects library Play and held CUE startup from accidental seek-and-pause commands. See release PR for results. Live sync, provider speeds, physical isolation and Safari remain open.
+- PR #62 shipped at 486cdfc with 323 tests. R4 follow-up applies suspended mixer changes before audio resumes. See release PR for results. Live sync, provider rates, physical split isolation and Safari remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 
