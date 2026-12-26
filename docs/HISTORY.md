@@ -531,3 +531,8 @@ Before PLAYING, a timeline seek or nudge took the paused seek path and sent paus
 ### 2026-12-26 | R4 split cue after suspension
 
 [Web Audio suspend](https://www.w3.org/TR/webaudio/#dom-audiocontext-suspend) freezes the audio clock. A gain fade scheduled during suspension starts on resume, briefly retaining the previous mix. Apply the final requested values at the frozen time, preserving smoothing while running. Chrome offline rendering checks 128 frames either side of resume in both master-to-cue and cue-to-master changes. This checks digital routing only. No external requests, permissions or storage added.
+
+
+### 2026-12-26 | R4 split playback restart
+
+[Web Audio destination](https://www.w3.org/TR/webaudio/#AudioDestinationNode) has a configurable channel count. File-load checks alone miss later changes. Recheck capacity and configured channels on split Play, CUE and native start. Chrome test suspends A, switches the destination to mono, checks restart refusal, restores stereo and checks right cue with left silent while B plays. This simulates configuration changes, without testing continuous device switching, OS downmix or a physical cable. No device enumeration, permissions or network changes.

@@ -65,8 +65,9 @@ export function connectFile(player: HTMLAudioElement, onInterrupted?: () => void
   const context = new AudioContext();
   try {
     // A stereo-capable destination can still be configured to sum both buses to mono.
-    const { maxChannelCount, channelCount } = context.destination;
-    if (!(maxChannelCount >= 2 && channelCount >= 2)) throw Error('Stereo output unavailable');
+    const stereoAvailable = () =>
+      context.destination.maxChannelCount >= 2 && context.destination.channelCount >= 2;
+    if (!stereoAvailable()) throw Error('Stereo output unavailable');
     const set = channelGraph(context, context.createMediaElementSource(player));
     // New contexts may start suspended until the first user gesture.
     let wasRunning = context.state === 'running';
@@ -77,6 +78,7 @@ export function connectFile(player: HTMLAudioElement, onInterrupted?: () => void
     };
     return {
       set,
+      stereoAvailable,
       running: () => context.state === 'running',
       resume: async () => {
         await context.resume();
