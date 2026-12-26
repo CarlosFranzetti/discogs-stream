@@ -237,6 +237,17 @@ try {
   slider('Channel A volume', 0);
   slider('Headphone volume', 0.25);
   await wait(() => ar() > 0.019 && ar() < 0.028 && br() < 0.0001, 'Quarter-level pre-fader A cue');
+  // Simulate a destination reconfigured after loading, with A selected for cue.
+  await contextA.suspend();
+  await wait(() => interrupted() && a.paused, 'Cue output suspension');
+  contextA.destination.channelCount = 1;
+  byLabel('Play deck A').click();
+  await wait(() => document.body.textContent.includes('Restore stereo output'), 'Mono restart warning');
+  if (!a.paused || contextA.state !== 'suspended' || b.paused) throw Error('Unsafe split restart');
+  contextA.destination.channelCount = 2;
+  byLabel('Play deck A').click();
+  await wait(() => !a.paused && !b.paused && ar() > 0.019 && ar() < 0.028 &&
+    al() < 0.0001 && !document.body.textContent.includes('Restore stereo output'), 'Restore isolated cue');
   slider('Channel A volume', 1);
   byLabel('Monitor deck B').click();
   await wait(() => ar() < 0.0001 && br() > 0.015, 'Switch back to B');

@@ -41,7 +41,13 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       setLocal(current.current);
     }
     function splitUnavailable() {
-      return routing.current.split && !graph.current;
+      return routing.current.split && !graph.current?.stereoAvailable();
+    }
+    function blockUnsafeStart() {
+      if (!splitUnavailable()) return false;
+      // Output configuration may have changed since this file was loaded.
+      if (graph.current) update({ error: 'Restore stereo output or turn off Split Cue.' });
+      return true;
     }
     function applyMix() {
       if (graph.current) graph.current.set(volume.current, routing.current);
@@ -203,7 +209,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
           update({ error: 'Audio interrupted. Press Play to resume.' });
           return;
         }
-        if (splitUnavailable()) {
+        if (blockUnsafeStart()) {
           player.pause();
           return;
         }
@@ -235,7 +241,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       if (!asPreview) preview.current = false;
       const state = current.current;
       if (!state || !state.duration || state.status === 'playing' || state.status === 'error') return;
-      if (splitUnavailable()) {
+      if (blockUnsafeStart()) {
         preview.current = false;
         return;
       }
@@ -316,7 +322,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       route(settings) {
         if (settings.split) abandonSwitch();
         // A native play event may still be queued when leaving split mode.
-        if (splitUnavailable() && !settings.split && audio.current && !audio.current.paused) audio.current.pause();
+        if (routing.current.split && !graph.current && !settings.split && audio.current && !audio.current.paused) audio.current.pause();
         routing.current = settings;
         applyMix();
       },
@@ -329,7 +335,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       cuePress() {
         const state = current.current;
         if (!state || !audio.current) return remote.cuePress();
-        if (splitUnavailable()) return;
+        if (state.status !== 'playing' && blockUnsafeStart()) return;
         const time = audio.current.currentTime;
         switch (cuePressAction(state.status, time, state.cue, LOCAL_CUE_TOLERANCE_SECONDS)) {
           case 'return': pause(); seek(state.cue); break;
