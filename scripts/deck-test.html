@@ -253,21 +253,34 @@ try {
   const stoppedAt = a.currentTime;
   await new Promise(resolve => setTimeout(resolve, 180));
   if (Math.abs(a.currentTime - stoppedAt) > 0.002 || b.paused) throw Error('Keyboard nudge release');
+  const atPosition = () => a.paused && !a.seeking && a.readyState >= 3 && Math.abs(a.currentTime - pos) < 0.003;
+  const settled = async phase => {
+    await wait(atPosition, () => phase + ' ' + JSON.stringify({
+      paused: a.paused, seeking: a.seeking, readyState: a.readyState,
+      deltaMs: (a.currentTime - pos) * 1000, bPaused: b.paused
+    }));
+    if (b.paused) throw Error(phase + ' interrupted B');
+  };
+  // Finish the fixture reset before testing consecutive user seeks.
   a.currentTime = pos;
-  for (const direction of ['back','forward']) {
-    const btn = byLabel('Nudge deck A ' + direction);
-    btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
-    btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
-    const expected = direction === 'back' ? pos - 0.02 : pos;
-    if (Math.abs(a.currentTime - expected) > 0.002) throw Error('Nudge ' + direction);
+  await settled('Keyboard nudge reset');
+  const bStart = b.currentTime;
+  for (let pair = 1; pair <= 3; pair++) {
+    for (const direction of ['back','forward']) {
+      const btn = byLabel('Nudge deck A ' + direction);
+      btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+      const expected = direction === 'back' ? pos - 0.02 : pos;
+      if (Math.abs(a.currentTime - expected) > 0.002) throw Error('Nudge ' + direction);
+    }
+    await settled('Nudge seek completion ' + pair);
   }
+  await wait(() => !b.paused && b.currentTime > bStart, 'Deck B clock during nudging');
   byLabel('Reset deck A pitch').click();
   if (a.playbackRate !== 1 || b.playbackRate !== 1.08) throw Error('Reset');
   const cue = byLabel('Deck A cue');
   const press = () => cue.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
   const release = () => cue.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
-  const atPosition = () => a.paused && !a.seeking && a.readyState >= 3 && Math.abs(a.currentTime - pos) < 0.003;
-  await wait(atPosition, 'Nudge seek completion');
   press(); release(); // Store the paused position.
   for (const [direction, delta] of [['forward', 0.02], ['back', -0.02]]) {
     byLabel('Nudge deck A ' + direction).click();

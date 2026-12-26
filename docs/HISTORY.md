@@ -511,3 +511,8 @@ A 20 ms local nudge fell inside the shared 150 ms preview tolerance. Use 5 ms fo
 A four-second timer previously unlocked a pending Play even after the iframe reported buffering. Keep unanswered requests bounded, protect confirmed buffering and let Pause cancel it. Play can latch a buffering CUE without a second play request. Simulated provider tests cover ten seconds of buffering, replacement, eject, cancellation and playback. Live speeds and provider timing remain unverified.
 
 [YouTube player states](https://developers.google.com/youtube/iframe_api_reference#onStateChange)
+
+
+### 2026-12-26 | R4 local nudge verification
+
+[Main CI after #59](https://github.com/CarlosFranzetti/discogs-stream/actions/runs/51899279084) timed out once before cue placement and passed on retry. [HTML seeking](https://html.spec.whatwg.org/multipage/media.html#seeking) allows a later seek to supersede one in progress. Wait for the test reset separately, then exercise three rapid pairs with the same position tolerances and verify B advances. Report transport flags and position error on timeout. Cause unconfirmed. Generated WAVs in Chrome only. No change to app behavior or external data flow.
