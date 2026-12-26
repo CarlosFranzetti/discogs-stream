@@ -526,11 +526,15 @@ export function useDeck(options: {
     [update, readNow, later],
   );
 
+  // A seek before PLAYING would take the paused path and cancel startup.
+  const startingPlayback = useCallback(() =>
+    playRequestedRef.current || (previewRef.current && stateRef.current.status !== 'playing'), []);
+
   const seek = useCallback(
     (seconds: number) => {
       const p = readyPlayerRef.current;
       const s = stateRef.current.status;
-      if (!p || s === 'empty' || s === 'resolving' || s === 'error' || !Number.isFinite(seconds)) return;
+      if (!p || s === 'empty' || s === 'resolving' || s === 'error' || !Number.isFinite(seconds) || startingPlayback()) return;
       // A later timeline jump supersedes any queued relative movement.
       clearNudge();
       const max = stateRef.current.duration > 0 ? stateRef.current.duration : Infinity;
@@ -545,11 +549,12 @@ export function useDeck(options: {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
       syncTimerRef.current = setTimeout(readNow, 250);
     },
-    [update, readNow, pauseAt, clearNudge],
+    [update, readNow, pauseAt, clearNudge, startingPlayback],
   );
 
   const nudge = useCallback(
     (deltaSeconds: number) => {
+      if (startingPlayback()) return;
       const n = nudgeRef.current;
       n.pending += deltaSeconds;
       const flush = () => {
@@ -565,7 +570,7 @@ export function useDeck(options: {
       if (wait <= 0) flush();
       else n.timer = setTimeout(flush, wait);
     },
-    [seek, freshTime],
+    [seek, freshTime, startingPlayback],
   );
 
   const cuePress = useCallback(() => {

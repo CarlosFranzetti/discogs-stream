@@ -521,3 +521,8 @@ A four-second timer previously unlocked a pending Play even after the iframe rep
 ### 2026-12-26 | R4 library nudge cancellation
 
 A second library nudge inside 120 ms could seek after a cue return or disrupt a new Play request. Cancel pending movement on Play, Pause, cue press/release and timeline jumps. Preserve batching for uninterrupted nudges. [YouTube seek behavior](https://developers.google.com/youtube/iframe_api_reference#seekTo) depends on player state and keyframes. Fake timers check command order only. No live timing or speed claim. No new network access, storage or permissions.
+
+
+### 2026-12-26 | R4 protect library playback startup
+
+Before PLAYING, a timeline seek or nudge took the paused seek path and sent pauseVideo during Play or CUE startup. Ignore movement during startup and disable platter, timeline and nudges on confirmed Play buffering. Keep intentional Pause and preview release. [YouTube seekTo](https://developers.google.com/youtube/iframe_api_reference#seekTo) behaves differently for paused versus cued videos. Simulated player tests cover both starts, buffering, resumed movement and cancellation. Live timing and rates remain unverified. No added external calls, permissions or storage.
