@@ -24,6 +24,7 @@ export interface DeckPanelProps {
 const PITCH_REASON = 'Load a local audio file to use continuous pitch. YouTube only offers fixed speeds.';
 
 function statusLine(state: DeckState): { text: string; error: boolean } | null {
+  if (state.bufferingPlay) return { text: 'Buffering. Pause to cancel.', error: false };
   if ((state.status === 'playing' || state.status === 'paused' || state.status === 'ready' || state.status === 'ended') && state.error) return { text: state.error, error: true };
   switch (state.status) {
     case 'resolving':
@@ -130,7 +131,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
   const onCueKeyUp = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === 'Enter' || e.key === ' ') api.cueRelease();
   };
-  const ejectLocked = playing;
+  const ejectLocked = playing || !!state.bufferingPlay;
 
   return (
     <section
@@ -199,7 +200,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
             e.target.value = '';
           }}
         />
-        <button type="button" className={BTN} disabled={playing}
+        <button type="button" className={BTN} disabled={ejectLocked}
           title="Load audio from this device. Files stay in this tab."
           aria-label={`Open local audio on deck ${id}`}
           onClick={() => fileInput.current?.click()}>File</button>
@@ -278,7 +279,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
               ? 'Return to the cue point and pause'
               : 'Set the cue point here. Hold at the cue point to preview.'
           }
-          disabled={inactive}
+          disabled={inactive || state.bufferingPlay}
           className={`${BTN} w-14 touch-none`}
           onPointerDown={onCueDown}
           onPointerUp={api.cueRelease}
@@ -293,12 +294,12 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
         </button>
         <button
           type="button"
-          aria-label={playing ? `Pause deck ${id}` : `Play deck ${id}`}
+          aria-label={ejectLocked ? `Pause deck ${id}` : `Play deck ${id}`}
           disabled={inactive}
           className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:pointer-events-none"
           onClick={api.toggle}
         >
-          {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+          {ejectLocked ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
         </button>
         <HoldButton track={state.track} label={`Nudge deck ${id} back`} disabled={inactive || !active} onStep={() => api.nudge(-nudgeStep)}>
           <Minus className="h-4 w-4" />

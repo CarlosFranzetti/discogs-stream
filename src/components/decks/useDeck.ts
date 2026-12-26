@@ -15,6 +15,7 @@ export type DeckStatus =
   | 'error';
 
 export interface DeckState {
+  bufferingPlay?: boolean;
   /** Only the provider's CUED event can confirm a staged source switch. */
   cueConfirmed?: boolean;
   speed?: { current: number; available: number[] };
@@ -186,14 +187,20 @@ export function useDeck(options: {
   // Play was pressed and the player has not answered yet. The deck counts as
   // live for that moment, so a load cannot land between the press and the
   // sound. It lapses by itself if the player never answers.
+  const bufferingPreview = useRef(false);
   const playRequestedRef = useRef(false);
   const playRequestTimerRef = useRef<number | null>(null);
-  const clearPlayRequest = useCallback(() => {
-    playRequestedRef.current = false;
+  const stopRequestTimer = useCallback(() => {
     if (playRequestTimerRef.current) window.clearTimeout(playRequestTimerRef.current);
     playRequestTimerRef.current = null;
   }, []);
-  useEffect(() => clearPlayRequest, [clearPlayRequest]);
+  useEffect(() => stopRequestTimer, [stopRequestTimer]);
+  const clearPlayRequest = useCallback(() => {
+    stopRequestTimer();
+    playRequestedRef.current = false;
+    bufferingPreview.current = false;
+    if (stateRef.current.bufferingPlay) update({ bufferingPlay: false });
+  }, [stopRequestTimer, update]);
 
   // Rate metadata is optional and belongs only to the current upload.
   const readSpeed = useCallback((): DeckState['speed'] => {
@@ -217,7 +224,13 @@ export function useDeck(options: {
     (code: number) => {
       const current = stateRef.current.status;
       if (current === 'empty' || current === 'resolving' || current === 'error') return;
-      if (code === 1) {
+      if (code === 3 && playRequestedRef.current) {
+        // Buffering is an answer. Keep the guard until playback, cancellation or failure.
+        stopRequestTimer();
+        update({ bufferingPlay: true, error: null });
+      } else if (code === 3 && previewRef.current) {
+        bufferingPreview.current = true;
+      } else if (code === 1) {
         clearPlayRequest();
         if (!pausedSeekRef.current) update({ status: 'playing', error: null, speed: readSpeed() });
       } else if (code === 2) {
@@ -244,7 +257,7 @@ export function useDeck(options: {
       }
       readNow();
     },
-    [update, readNow, clearPlayRequest, readSpeed],
+    [update, readNow, clearPlayRequest, readSpeed, stopRequestTimer],
   );
 
   const clearPlayerTimeout = useCallback(() => {
@@ -456,7 +469,15 @@ export function useDeck(options: {
     const p = readyPlayerRef.current;
     const s = stateRef.current.status;
     if (!p || s === 'empty' || s === 'resolving' || s === 'error') return;
-    // Play during a CUE hold keeps playing after the release.
+    // Latch an already buffering preview without issuing another play command.
+    if (previewRef.current && bufferingPreview.current) {
+      previewRef.current = false;
+      bufferingPreview.current = false;
+      playRequestedRef.current = true;
+      stopRequestTimer();
+      update({ bufferingPlay: true, error: null });
+      return;
+    }
     previewRef.current = false;
     pausedSeekRef.current = false;
     if (typeof p.playVideo === 'function') {
@@ -467,7 +488,7 @@ export function useDeck(options: {
       }
       p.playVideo();
     }
-  }, [clearPlayRequest]);
+  }, [clearPlayRequest, stopRequestTimer, update]);
 
   const pause = useCallback(() => {
     previewRef.current = false;
@@ -479,7 +500,7 @@ export function useDeck(options: {
   const toggle = useCallback(() => {
     // During a CUE hold the deck is sounding but not latched: Play latches it.
     if (previewRef.current) { play(); return; }
-    if (stateRef.current.status === 'playing') pause();
+    if (stateRef.current.status === 'playing' || stateRef.current.bufferingPlay) pause();
     else play();
   }, [play, pause]);
 
@@ -544,7 +565,7 @@ export function useDeck(options: {
   );
 
   const cuePress = useCallback(() => {
-    if (previewRef.current) return;
+    if (previewRef.current || playRequestedRef.current) return;
     const s = stateRef.current;
     const t = freshTime();
     const action = cuePressAction(s.status, t, s.cue);
@@ -565,6 +586,7 @@ export function useDeck(options: {
   const cueRelease = useCallback(() => {
     if (!previewRef.current) return;
     previewRef.current = false;
+    bufferingPreview.current = false;
     pauseAt(stateRef.current.cue);
   }, [pauseAt]);
 

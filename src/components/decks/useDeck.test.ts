@@ -242,6 +242,45 @@ describe('useDeck', () => {
     expect(hook.result.current[1].canLoad()).toBe(true);
   });
 
+  it.each(['play', 'cuePress'] as const)('protects confirmed buffering after %s until cancellation', async start => {
+    vi.useFakeTimers();
+    try {
+      const { hook, p } = await setup();
+      const api = hook.result.current[1];
+      act(() => {
+        p.emit(5);
+        api[start]();
+        p.emit(3);
+        if (start === 'cuePress') { api.toggle(); api.cueRelease(); }
+        vi.advanceTimersByTime(10000);
+        api.eject();
+      });
+      await act(async () => api.load({ ...track, id: 'replacement' }));
+      expect(hook.result.current[0]).toMatchObject({ bufferingPlay: true, track: { id: 't1' } });
+      expect(api.canLoad()).toBe(false);
+      expect(p.stopVideo).not.toHaveBeenCalled();
+      expect(p.playVideo).toHaveBeenCalledOnce();
+      act(() => api.toggle());
+      expect(p.pauseVideo).toHaveBeenCalled();
+      expect(api.canLoad()).toBe(true);
+      expect(hook.result.current[0].bufferingPlay).toBe(false);
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores unsolicited buffering and clears pending status when playback begins', async () => {
+    const { hook, p } = await setup();
+    const api = hook.result.current[1];
+    act(() => { p.emit(5); p.emit(3); });
+    expect(api.canLoad()).toBe(true);
+    act(() => { api.play(); p.emit(3); p.emit(1); });
+    expect(hook.result.current[0]).toMatchObject({ status: 'playing', bufferingPlay: false });
+    expect(api.canLoad()).toBe(false);
+    hook.unmount();
+  });
+
   it('a Play press the player never answers does not lock the deck for good', async () => {
     vi.useFakeTimers();
     try {

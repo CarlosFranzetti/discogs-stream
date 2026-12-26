@@ -505,3 +505,9 @@ A running media element can lose output when its Web Audio context suspends. Pau
 A 20 ms local nudge fell inside the shared 150 ms preview tolerance. Use 5 ms for local files so a tap in either direction can move the stored cue. Preserve the stream tolerance. Chrome checks both directions, preview return and B playback using generated WAVs. Wait for completed seeks and playable data before cue setup. Report media and context state on a repeated #57 timeout. The original intermittent timeout cause remains unconfirmed.
 
 [HTML seeking algorithm](https://html.spec.whatwg.org/multipage/media.html#seeking)
+
+## 2026-12-25 R4 confirmed library buffering
+
+A four-second timer previously unlocked a pending Play even after the iframe reported buffering. Keep unanswered requests bounded, protect confirmed buffering and let Pause cancel it. Play can latch a buffering CUE without a second play request. Simulated provider tests cover ten seconds of buffering, replacement, eject, cancellation and playback. Live speeds and provider timing remain unverified.
+
+[YouTube player states](https://developers.google.com/youtube/iframe_api_reference#onStateChange)
