@@ -44,7 +44,12 @@ export function channelGraph(context: BaseAudioContext, source: AudioNode) {
   let initial = true;
   function smooth(param: AudioParam, value: number) {
     if (initial) param.value = value;
-    else param.setTargetAtTime(value, context.currentTime, 0.006);
+    else if (context.state !== 'running') {
+      // The audio clock is frozen. A fade here would replay the old mix on resume.
+      const now = context.currentTime;
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(value, now);
+    } else param.setTargetAtTime(value, context.currentTime, 0.006);
   }
   return (volume: number, { eq, split, monitor }: Routing) => {
     for (const band of bands) smooth(filters[band].gain, eq[band]);

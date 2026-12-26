@@ -86,6 +86,33 @@ try {
       }
     }
   }
+  // At the first resumed frame, a muted bus must already be silent.
+  for (const [before, after] of [[[0, 0.4], [0.8, 0]], [[0.8, 0], [0, 0.4]]]) {
+    const context = new OfflineAudioContext(2, 8192, 48000);
+    const source = context.createConstantSource();
+    source.offset.value = 0.5;
+    const route = channelGraph(context, source);
+    const apply = ([volume, monitor]) =>
+      route(volume, { eq: { High: 0, Mid: 0, Low: 0 }, split: true, monitor });
+    apply(before);
+    source.start();
+    const suspended = context.suspend(2048 / context.sampleRate);
+    const rendering = context.startRendering();
+    await suspended;
+    const resumeFrame = Math.round(context.currentTime * context.sampleRate);
+    apply([0.25, 0.25]);
+    apply(after);
+    await context.resume();
+    const rendered = await rendering;
+    for (const channel of [0, 1]) {
+      const samples = rendered.getChannelData(channel);
+      for (let frame = resumeFrame - 128; frame < resumeFrame + 128; frame++) {
+        const expected = (frame < resumeFrame ? before : after)[channel] * 0.5;
+        if (!(Math.abs(samples[frame] - expected) < 0.0001))
+          throw Error('Split resume channel ' + channel + ' frame ' + frame + ' got ' + samples[frame]);
+      }
+    }
+  }
   // Independent left and right signals expose channel swaps or an accidental mono default.
   for (const [mode, volume, monitor] of [['stereo', 0.8, 1], ['master', 0.8, 0], ['cue', 0, 0.4]]) {
     const context = new OfflineAudioContext(2, 4800, 48000);

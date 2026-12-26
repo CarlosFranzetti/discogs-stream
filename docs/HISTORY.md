@@ -526,3 +526,8 @@ A second library nudge inside 120 ms could seek after a cue return or disrupt a 
 ### 2026-12-26 | R4 protect library playback startup
 
 Before PLAYING, a timeline seek or nudge took the paused seek path and sent pauseVideo during Play or CUE startup. Ignore movement during startup and disable platter, timeline and nudges on confirmed Play buffering. Keep intentional Pause and preview release. [YouTube seekTo](https://developers.google.com/youtube/iframe_api_reference#seekTo) behaves differently for paused versus cued videos. Simulated player tests cover both starts, buffering, resumed movement and cancellation. Live timing and rates remain unverified. No added external calls, permissions or storage.
+
+
+### 2026-12-26 | R4 split cue after suspension
+
+[Web Audio suspend](https://www.w3.org/TR/webaudio/#dom-audiocontext-suspend) freezes the audio clock. A gain fade scheduled during suspension starts on resume, briefly retaining the previous mix. Apply the final requested values at the frozen time, preserving smoothing while running. Chrome offline rendering checks 128 frames either side of resume in both master-to-cue and cue-to-master changes. This checks digital routing only. No external requests, permissions or storage added.
