@@ -516,3 +516,8 @@ A four-second timer previously unlocked a pending Play even after the iframe rep
 ### 2026-12-26 | R4 local nudge verification
 
 [Main CI after #59](https://github.com/CarlosFranzetti/discogs-stream/actions/runs/51899279084) timed out once before cue placement and passed on retry. [HTML seeking](https://html.spec.whatwg.org/multipage/media.html#seeking) allows a later seek to supersede one in progress. Wait for the test reset separately, then exercise three rapid pairs with the same position tolerances and verify B advances. Report transport flags and position error on timeout. Cause unconfirmed. Generated WAVs in Chrome only. No change to app behavior or external data flow.
+
+
+### 2026-12-26 | R4 library nudge cancellation
+
+A second library nudge inside 120 ms could seek after a cue return or disrupt a new Play request. Cancel pending movement on Play, Pause, cue press/release and timeline jumps. Preserve batching for uninterrupted nudges. [YouTube seek behavior](https://developers.google.com/youtube/iframe_api_reference#seekTo) depends on player state and keyframes. Fake timers check command order only. No live timing or speed claim. No new network access, storage or permissions.

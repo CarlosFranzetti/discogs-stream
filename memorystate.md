@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-26
 
-- PR #59 shipped at cf36175 with 315 tests. Main Chrome passed on retry after a nudge timeout. R4 separates fixture reset from rapid seeks and checks B advances. See release PR for evidence. Live sync, provider rates, physical isolation and Safari remain open.
+- PR #60 shipped at 32e5081 with 315 tests and repeated local nudge checks. R4 follow-up cancels queued library nudges on newer transport commands. See release PR for results. Live sync, provider speeds, physical isolation and Safari remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

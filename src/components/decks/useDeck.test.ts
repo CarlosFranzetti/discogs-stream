@@ -155,6 +155,59 @@ describe('useDeck', () => {
     expect(p.stopVideo).not.toHaveBeenCalled();
   });
 
+  it.each(['cuePress', 'cueRelease', 'play', 'pause', 'seek'] as const)(
+    'drops a queued nudge when %s takes priority',
+    async command => {
+      vi.useFakeTimers();
+      const { hook, p } = await setup();
+      try {
+        const api = hook.result.current[1];
+        act(() => {
+          p.emit(5);
+          if (command === 'cueRelease') api.cuePress();
+          if (command !== 'play') p.emit(1);
+          p.time = 20;
+          api.nudge(0.25);
+          api.nudge(-0.25);
+        });
+        expect(p.seekTo).toHaveBeenCalledTimes(1);
+        act(() => {
+          if (command === 'seek') api.seek(52);
+          else api[command]();
+        });
+        const calls = p.seekTo.mock.calls.length;
+        act(() => { vi.advanceTimersByTime(200); });
+        expect(p.seekTo).toHaveBeenCalledTimes(calls);
+        if (command === 'cuePress' || command === 'cueRelease') expect(p.time).toBe(0);
+        if (command === 'seek') expect(p.time).toBe(52);
+      } finally {
+        hook.unmount();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('still combines uninterrupted nudges after the first seek', async () => {
+    vi.useFakeTimers();
+    const { hook, p } = await setup();
+    try {
+      const api = hook.result.current[1];
+      act(() => {
+        p.emit(1);
+        p.time = 20;
+        api.nudge(0.25);
+        api.nudge(-0.25);
+        api.nudge(-0.25);
+        vi.advanceTimersByTime(200);
+      });
+      expect(p.seekTo).toHaveBeenCalledTimes(2);
+      expect(p.time).toBe(19.75);
+    } finally {
+      hook.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it('CUE: sets the cue paused, returns and pauses while playing', async () => {
     const { hook, p } = await setup();
     act(() => p.emit(5));

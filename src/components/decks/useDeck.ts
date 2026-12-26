@@ -469,6 +469,7 @@ export function useDeck(options: {
     const p = readyPlayerRef.current;
     const s = stateRef.current.status;
     if (!p || s === 'empty' || s === 'resolving' || s === 'error') return;
+    clearNudge();
     // Latch an already buffering preview without issuing another play command.
     if (previewRef.current && bufferingPreview.current) {
       previewRef.current = false;
@@ -488,14 +489,15 @@ export function useDeck(options: {
       }
       p.playVideo();
     }
-  }, [clearPlayRequest, stopRequestTimer, update]);
+  }, [clearPlayRequest, stopRequestTimer, update, clearNudge]);
 
   const pause = useCallback(() => {
+    clearNudge();
     previewRef.current = false;
     clearPlayRequest();
     const p = readyPlayerRef.current;
     if (p && typeof p.pauseVideo === 'function') p.pauseVideo();
-  }, [clearPlayRequest]);
+  }, [clearPlayRequest, clearNudge]);
 
   const toggle = useCallback(() => {
     // During a CUE hold the deck is sounding but not latched: Play latches it.
@@ -529,6 +531,8 @@ export function useDeck(options: {
       const p = readyPlayerRef.current;
       const s = stateRef.current.status;
       if (!p || s === 'empty' || s === 'resolving' || s === 'error' || !Number.isFinite(seconds)) return;
+      // A later timeline jump supersedes any queued relative movement.
+      clearNudge();
       const max = stateRef.current.duration > 0 ? stateRef.current.duration : Infinity;
       const target = clamp(seconds, 0, max);
       if (s !== 'playing') {
@@ -541,7 +545,7 @@ export function useDeck(options: {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
       syncTimerRef.current = setTimeout(readNow, 250);
     },
-    [update, readNow, pauseAt],
+    [update, readNow, pauseAt, clearNudge],
   );
 
   const nudge = useCallback(
@@ -567,6 +571,7 @@ export function useDeck(options: {
   const cuePress = useCallback(() => {
     if (previewRef.current || playRequestedRef.current) return;
     const s = stateRef.current;
+    clearNudge();
     const t = freshTime();
     const action = cuePressAction(s.status, t, s.cue);
     if (action === 'return') {
@@ -581,14 +586,15 @@ export function useDeck(options: {
         p.playVideo();
       }
     }
-  }, [freshTime, pauseAt, update]);
+  }, [freshTime, pauseAt, update, clearNudge]);
 
   const cueRelease = useCallback(() => {
     if (!previewRef.current) return;
     previewRef.current = false;
     bufferingPreview.current = false;
+    clearNudge();
     pauseAt(stateRef.current.cue);
-  }, [pauseAt]);
+  }, [pauseAt, clearNudge]);
 
   const setVolume = useCallback((volume0to100: number) => {
     if (!Number.isFinite(volume0to100)) return;
