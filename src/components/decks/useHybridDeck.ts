@@ -15,6 +15,8 @@ export interface FileDeck extends DeckState {
   pitch: number;
 }
 
+// Allow rounding drift while keeping a single 20 ms manual nudge cueable.
+const LOCAL_CUE_TOLERANCE_SECONDS = 0.005;
 const speedWarning = 'Browser could not apply that speed.';
 const pitchPercent = (rate: number) => Math.round((rate - 1) * 1000) / 10;
 
@@ -329,7 +331,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         if (!state || !audio.current) return remote.cuePress();
         if (splitUnavailable()) return;
         const time = audio.current.currentTime;
-        switch (cuePressAction(state.status, time, state.cue)) {
+        switch (cuePressAction(state.status, time, state.cue, LOCAL_CUE_TOLERANCE_SECONDS)) {
           case 'return': pause(); seek(state.cue); break;
           case 'set': update({ cue: time }); break;
           case 'preview': preview.current = true; play(true); break;

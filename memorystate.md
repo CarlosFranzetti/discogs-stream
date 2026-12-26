@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-25
 
-- PR #56 shipped at eb47ec6 with 310 tests. R4 follow-up pauses a local deck on Web Audio suspension and restores held cue position. See the release PR for evidence. Physical interruptions, isolation, Safari, provider rates and live sync remain open.
+- PR #57 shipped at 4e0b372 with 310 tests. Main Chrome passed on retry after a preview timeout. R4 follow-up checks single-nudge local cue precision and waits for completed seeks. Live sync, provider rates, physical output and Safari remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

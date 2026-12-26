@@ -370,3 +370,17 @@ it('keeps a fallback file paused during split and requires fresh Play in stereo'
   expect(player.play).toHaveBeenCalledOnce();
   unmount();
 });
+
+it.each([-0.02, 0.02])('stores a single %s second nudge as a new local cue', delta => {
+  const { api, player, result, unmount } = deck();
+  act(() => { api.seek(10); api.cuePress(); api.cueRelease(); api.nudge(delta); api.cuePress(); api.cueRelease(); });
+  expect(player.play).not.toHaveBeenCalled();
+  expect(result.current[0].cue).toBeCloseTo(10 + delta, 5);
+  player.currentTime += 0.002;
+  act(() => api.cuePress());
+  expect(player.play).toHaveBeenCalledOnce();
+  player.currentTime = 14;
+  act(() => api.cueRelease());
+  expect(player.currentTime).toBeCloseTo(10 + delta, 5);
+  unmount();
+});
