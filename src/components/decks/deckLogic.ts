@@ -12,11 +12,11 @@ export type CuePressAction = 'return' | 'set' | 'preview' | 'none';
  * from the cue point, store the playhead as the new cue; while paused at the
  * cue point, preview (play until release).
  */
-export function cuePressAction(status: DeckStatusLike, time: number, cue: number): CuePressAction {
+export function cuePressAction(status: DeckStatusLike, time: number, cue: number, tolerance = CUE_EPSILON_SECONDS): CuePressAction {
   if (status === 'empty' || status === 'resolving' || status === 'loading' || status === 'error') return 'none';
   if (status === 'playing') return 'return';
   if (!Number.isFinite(time)) return 'none';
-  const atCue = Math.abs(time - cue) <= CUE_EPSILON_SECONDS;
+  const atCue = Math.abs(time - cue) <= tolerance;
   // A finished track has nothing useful to store as a cue (the playhead is at the end).
   if (status === 'ended') return atCue ? 'preview' : 'none';
   return atCue ? 'preview' : 'set';

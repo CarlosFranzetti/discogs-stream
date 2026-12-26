@@ -9,7 +9,7 @@ const wait = async (test, message) => {
     if (test()) return;
     await new Promise(resolve => setTimeout(resolve, 25));
   }
-  throw Error(message);
+  throw Error(typeof message === 'function' ? message() : message);
 };
 function wav(hz) {
   const bytes = new Uint8Array(44 + 8000 * 30);
@@ -239,7 +239,8 @@ try {
   await seekKey('ArrowDown', 29);
   await seekKey('Home', 0);
   await seekKey('ArrowRight', 1);
-  const pos = a.currentTime;
+  await wait(() => !a.seeking && a.readyState >= 3, 'Timeline seek completion');
+  let pos = a.currentTime;
   const back = byLabel('Nudge deck A back');
   back.focus();
   const nudgeKey = (type, repeat = false) => back.dispatchEvent(new KeyboardEvent(type,
@@ -265,9 +266,27 @@ try {
   const cue = byLabel('Deck A cue');
   const press = () => cue.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
   const release = () => cue.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+  const atPosition = () => a.paused && !a.seeking && a.readyState >= 3 && Math.abs(a.currentTime - pos) < 0.003;
+  await wait(atPosition, 'Nudge seek completion');
   press(); release(); // Store the paused position.
+  for (const [direction, delta] of [['forward', 0.02], ['back', -0.02]]) {
+    byLabel('Nudge deck A ' + direction).click();
+    pos += delta;
+    await wait(atPosition, 'Fine cue seek ' + direction);
+    press();
+    if (!a.paused) throw Error('Preview started instead of storing ' + direction + ' cue');
+    release();
+    press();
+    await wait(() => !a.paused && a.currentTime > pos + 0.05, 'Fine cue preview ' + direction);
+    release();
+    await wait(atPosition, 'Fine cue return ' + direction);
+    if (b.paused) throw Error('Fine cue interrupted B');
+  }
   press();
-  await wait(() => !a.paused && a.currentTime > pos + 0.06, 'Preview before context suspension');
+  await wait(() => !a.paused && a.currentTime > pos + 0.06, () =>
+    'Preview before context suspension: ' + JSON.stringify({
+      paused: a.paused, seeking: a.seeking, time: a.currentTime, ready: a.readyState, context: contextA.state,
+    }));
   await contextA.suspend();
   await wait(() => interrupted() && a.paused && Math.abs(a.currentTime - pos) < 0.01 && !b.paused,
     'Suspended cue did not return');

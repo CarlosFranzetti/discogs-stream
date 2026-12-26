@@ -499,3 +499,9 @@ At file setup, check both active and maximum destination channel counts before c
 A running media element can lose output when its Web Audio context suspends. Pause only the affected transport, return a held preview to cue and require manual restart. Ignore initial suspension and detach the listener on disposal. Chrome exercises explicit context suspension with two generated WAVs, independent clocks and pitch after restart. This does not reproduce OS or physical device interruptions.
 
 [Web Audio suspension](https://www.w3.org/TR/webaudio-1.0/#dom-audiocontext-suspend) and [browser interruption states](https://developer.mozilla.org/en-US/docs/Web/API/BaseAudioContext/state)
+
+## 2026-12-25 R4 fine cue placement
+
+A 20 ms local nudge fell inside the shared 150 ms preview tolerance. Use 5 ms for local files so a tap in either direction can move the stored cue. Preserve the stream tolerance. Chrome checks both directions, preview return and B playback using generated WAVs. Wait for completed seeks and playable data before cue setup. Report media and context state on a repeated #57 timeout. The original intermittent timeout cause remains unconfirmed.
+
+[HTML seeking algorithm](https://html.spec.whatwg.org/multipage/media.html#seeking)
