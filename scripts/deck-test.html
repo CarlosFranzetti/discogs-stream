@@ -248,6 +248,22 @@ try {
   byLabel('Play deck A').click();
   await wait(() => !a.paused && !b.paused && ar() > 0.019 && ar() < 0.028 &&
     al() < 0.0001 && !document.body.textContent.includes('Restore stereo output'), 'Restore isolated cue');
+  for (const notify of [true, false]) {
+    const otherTime = b.currentTime;
+    contextA.destination.channelCount = 1;
+    if (notify) {
+      contextA.dispatchEvent(new Event('sinkchange'));
+      if (!a.paused) throw Error('Output event ignored');
+    }
+    await wait(() => a.paused && document.body.textContent.includes('Restore stereo output') &&
+      ar() < 0.0001 && al() < 0.0001 && b.currentTime > otherTime, 'Live split output loss');
+    contextA.destination.channelCount = 2;
+    contextA.dispatchEvent(new Event('sinkchange'));
+    if (!a.paused || b.paused) throw Error('Unexpected transport after output restoration');
+    byLabel('Play deck A').click();
+    await wait(() => !a.paused && !b.paused && ar() > 0.019 && ar() < 0.028 &&
+      al() < 0.0001, 'Manual split restart after output loss');
+  }
   slider('Channel A volume', 1);
   byLabel('Monitor deck B').click();
   await wait(() => ar() < 0.0001 && br() > 0.015, 'Switch back to B');

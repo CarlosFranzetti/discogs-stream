@@ -49,7 +49,16 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       if (graph.current) update({ error: 'Restore stereo output or turn off Split Cue.' });
       return true;
     }
+    function checkLiveOutput() {
+      const state = current.current;
+      if (state?.status !== 'playing' || !graph.current || !splitUnavailable()) return;
+      const returnToCue = preview.current;
+      pause();
+      if (returnToCue) seek(state.cue);
+      update({ error: 'Restore stereo output or turn off Split Cue.' });
+    }
     function applyMix() {
+      checkLiveOutput();
       if (graph.current) graph.current.set(volume.current, routing.current);
       else if (audio.current) {
         audio.current.volume = routing.current.split ? 0 : volume.current;
@@ -137,7 +146,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
           pause();
           if (returnToCue) seek(state.cue);
           update({ error: 'Audio interrupted. Press Play to resume.' });
-        });
+        }, checkLiveOutput);
       } catch {
         if (ready && graph.current) {
           cancelPending();
@@ -180,7 +189,10 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         update({ pitch, ...(state.error === speedWarning ? { error: null } : {}) });
       };
       player.ontimeupdate = () => {
-        if (audio.current === player) update({ time: player.currentTime });
+        if (audio.current !== player) return;
+        // Output changes need not produce a sinkchange event.
+        checkLiveOutput();
+        update({ time: player.currentTime });
       };
       player.onended = () => {
         const state = current.current;
