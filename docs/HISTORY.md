@@ -536,3 +536,8 @@ Before PLAYING, a timeline seek or nudge took the paused seek path and sent paus
 ### 2026-12-26 | R4 split playback restart
 
 [Web Audio destination](https://www.w3.org/TR/webaudio/#AudioDestinationNode) has a configurable channel count. File-load checks alone miss later changes. Recheck capacity and configured channels on split Play, CUE and native start. Chrome test suspends A, switches the destination to mono, checks restart refusal, restores stereo and checks right cue with left silent while B plays. This simulates configuration changes, without testing continuous device switching, OS downmix or a physical cable. No device enumeration, permissions or network changes.
+
+
+### 2026-12-26 | R4 stereo loss while playing
+
+PR #64 guarded restart. Recheck during split playback on [sinkchange](https://webaudio.github.io/web-audio-api/#eventdef-audiocontext-sinkchange), mixer updates and [media time updates](https://html.spec.whatwg.org/multipage/media.html#event-media-timeupdate). Pause the affected deck on reported mono output and require manual restart. Chrome changes the destination channel count with and without a synthetic event. Detection can lag and cannot observe downstream OS mixing. Physical switches and cable isolation remain unverified. No device IDs, permission requests or network changes.

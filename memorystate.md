@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-26
 
-- PR #63 shipped at 1951e2b with 323 tests. R4 follow-up rechecks stereo before split playback after a destination change. See release PR for results. Live sync, provider rates, physical split isolation and Safari remain open.
+- PR #64 shipped at 5c3f87b with 323 tests. R4 follow-up pauses a playing split deck on detected stereo loss. See release PR for results. Live sync, provider rates, physical split isolation and Safari remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

@@ -61,7 +61,7 @@ export function channelGraph(context: BaseAudioContext, source: AudioNode) {
   };
 }
 
-export function connectFile(player: HTMLAudioElement, onInterrupted?: () => void) {
+export function connectFile(player: HTMLAudioElement, onInterrupted?: () => void, onOutputChange?: () => void) {
   const context = new AudioContext();
   try {
     // A stereo-capable destination can still be configured to sum both buses to mono.
@@ -69,6 +69,7 @@ export function connectFile(player: HTMLAudioElement, onInterrupted?: () => void
       context.destination.maxChannelCount >= 2 && context.destination.channelCount >= 2;
     if (!stereoAvailable()) throw Error('Stereo output unavailable');
     const set = channelGraph(context, context.createMediaElementSource(player));
+    if (onOutputChange) context.addEventListener('sinkchange', onOutputChange);
     // New contexts may start suspended until the first user gesture.
     let wasRunning = context.state === 'running';
     context.onstatechange = () => {
@@ -86,6 +87,7 @@ export function connectFile(player: HTMLAudioElement, onInterrupted?: () => void
         else onInterrupted?.();
       },
       close: () => {
+        if (onOutputChange) context.removeEventListener('sinkchange', onOutputChange);
         context.onstatechange = null;
         if (context.state !== 'closed') void context.close();
       },
