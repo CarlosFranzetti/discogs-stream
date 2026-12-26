@@ -87,7 +87,8 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
     onDropTrackId?.(trackId);
   };
 
-  const seekDisabled = !active || inactive || !Number.isFinite(duration) || duration <= 0;
+  const movementDisabled = !active || inactive || !!state.bufferingPlay;
+  const seekDisabled = movementDisabled || !Number.isFinite(duration) || duration <= 0;
   const position = seekDisabled ? 0 : Math.min(duration, Math.max(0, time));
   const onSeekKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (seekDisabled || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -212,7 +213,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
           coverUrl={cover}
           time={time}
           isPlaying={playing && active}
-          disabled={inactive || !active}
+          disabled={movementDisabled}
           track={track}
           onScrubStart={() => {
             scrubStartRef.current = time;
@@ -301,10 +302,10 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
         >
           {ejectLocked ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
         </button>
-        <HoldButton track={state.track} label={`Nudge deck ${id} back`} disabled={inactive || !active} onStep={() => api.nudge(-nudgeStep)}>
+        <HoldButton track={state.track} label={`Nudge deck ${id} back`} disabled={movementDisabled} onStep={() => api.nudge(-nudgeStep)}>
           <Minus className="h-4 w-4" />
         </HoldButton>
-        <HoldButton track={state.track} label={`Nudge deck ${id} forward`} disabled={inactive || !active} onStep={() => api.nudge(nudgeStep)}>
+        <HoldButton track={state.track} label={`Nudge deck ${id} forward`} disabled={movementDisabled} onStep={() => api.nudge(nudgeStep)}>
           <Plus className="h-4 w-4" />
         </HoldButton>
         <button

@@ -281,6 +281,40 @@ describe('useDeck', () => {
     expect(api.canLoad()).toBe(true);
   });
 
+  it.each(['play', 'cuePress'] as const)('ignores movement while %s starts without delaying it until playback', async start => {
+    vi.useFakeTimers();
+    try {
+      const { hook, p } = await setup();
+      const api = hook.result.current[1];
+      act(() => {
+        p.emit(5);
+        api[start]();
+        api.seek(10);
+        api.nudge(0.2);
+        p.emit(3);
+        api.seek(30);
+        api.nudge(-0.2);
+      });
+      expect(p.pauseVideo).not.toHaveBeenCalled();
+      expect(p.seekTo).not.toHaveBeenCalled();
+      expect(api.canLoad()).toBe(false);
+      act(() => { p.emit(1); vi.advanceTimersByTime(250); });
+      expect(p.seekTo).not.toHaveBeenCalled();
+      expect(hook.result.current[0].status).toBe('playing');
+      act(() => { api.seek(12); api.nudge(0.2); });
+      expect(p.seekTo).toHaveBeenLastCalledWith(12.2, true);
+      act(() => {
+        if (start === 'cuePress') api.cueRelease();
+        else api.pause();
+      });
+      expect(p.pauseVideo).toHaveBeenCalledTimes(1);
+      if (start === 'cuePress') expect(p.time).toBe(0);
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('counts as live from the Play press, before the player reports playing', async () => {
     const { hook, p } = await setup();
     act(() => p.emit(5));
