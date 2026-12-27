@@ -69,6 +69,15 @@ interface PlayerMethods {
   destroy?: () => void;
 }
 
+function matchesUpload(player: PlayerMethods | null, id: string): boolean {
+  try {
+    const url = player?.getVideoUrl?.();
+    return !!url && new URL(url).searchParams.get('v') === id;
+  } catch {
+    return false;
+  }
+}
+
 const EMPTY_STATE: DeckState = {
   speed: undefined,
   track: null,
@@ -207,12 +216,7 @@ export function useDeck(options: {
     const player = readyPlayerRef.current;
     const id = stateRef.current.videoId;
     if (!player || !id || id !== cuedIdRef.current) return;
-    try {
-      const url = player.getVideoUrl?.();
-      if (!url || new URL(url).searchParams.get('v') !== id) return;
-    } catch {
-      return;
-    }
+    if (!matchesUpload(player, id)) return;
     // Either provider method can be unavailable independently.
     let current: number | undefined;
     let available: number[] = [];
@@ -240,6 +244,13 @@ export function useDeck(options: {
       } else if (code === 3 && previewRef.current) {
         bufferingPreview.current = true;
       } else if (code === 1) {
+        if (current === 'loading') {
+          const id = stateRef.current.videoId;
+          if (!id || id !== cuedIdRef.current || !matchesUpload(readyPlayerRef.current, id)) {
+            readyPlayerRef.current?.pauseVideo?.();
+            return;
+          }
+        }
         clearPlayRequest();
         if (!pausedSeekRef.current) update({ status: 'playing', error: null, speed: readSpeed() });
       } else if (code === 2) {
@@ -256,12 +267,7 @@ export function useDeck(options: {
         const id = stateRef.current.videoId;
         if (!id || id !== cuedIdRef.current || playRequestedRef.current || previewRef.current ||
             (current !== 'loading' && current !== 'ready')) return;
-        try {
-          const url = readyPlayerRef.current?.getVideoUrl?.();
-          if (!url || new URL(url).searchParams.get('v') !== id) return;
-        } catch {
-          return;
-        }
+        if (!matchesUpload(readyPlayerRef.current, id)) return;
         update({ status: 'ready', cueConfirmed: true, speed: readSpeed() });
       }
       readNow();
@@ -276,15 +282,22 @@ export function useDeck(options: {
 
   // A re-cue can omit CUED. Only arm this after onReady and a cue command.
   // Fallback readiness never confirms a staged source replacement.
+  const cueAttempt = useRef(0);
   const watchCue = useCallback((videoId: string, token: number) => {
+    const attempt = ++cueAttempt.current;
     later(() => {
+      if (attempt !== cueAttempt.current) return;
       const state = stateRef.current;
       if (token !== tokenRef.current || state.status !== 'loading' ||
           state.videoId !== videoId || cuedIdRef.current !== videoId) return;
-      update({ status: 'ready' });
+      if (!matchesUpload(readyPlayerRef.current, videoId)) {
+        update({ status: 'error', retryable: true, error: 'Could not confirm this video.' });
+        return;
+      }
+      update({ status: 'ready', speed: readSpeed() });
       readNow();
     }, 3000);
-  }, [later, readNow, update]);
+  }, [later, readNow, readSpeed, update]);
 
   const ensurePlayer = useCallback(
     (yt: typeof YT): Promise<PlayerMethods> => {

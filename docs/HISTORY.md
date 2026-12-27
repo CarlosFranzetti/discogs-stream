@@ -574,3 +574,7 @@ Cloud Chrome on d3d7dba showed Pause at 0:00 on Planet Rock. [YouTube player sta
 ### 2026-12-27 | R4 library transport readiness
 
 On ff0d232 the demo accepted Play before iframe initialization with no response. [YouTube IFrame API](https://developers.google.com/youtube/iframe_api_reference#onReady) separates player readiness from a cued video. Disable transport during loading, including shortcuts. Ignore late pause and end while loading. Keep the three-second fallback after a cue command for missing CUED, including same-upload retries. It cannot confirm a staged replacement. No automatic Play, new permissions, storage or backend changes. Tests simulate provider events. Live listening and physical routing remain open.
+
+### 2026-12-27 | R4 library upload identity
+
+Code review found that a missing CUED could enable transport after three seconds on the previous upload. Compare the [current YouTube URL](https://developers.google.com/youtube/iframe_api_reference#getVideoUrl) with the selected video ID. Pause a mismatched PLAYING event during loading. Offer manual Retry on an unverified timeout. A matching fallback still cannot confirm a staged replacement. Invalidate older fallback timers on re-cue. Simulations cover previous, malformed and unavailable readings and manual recovery. No URL is fetched, persisted or logged. Live listening remains open.

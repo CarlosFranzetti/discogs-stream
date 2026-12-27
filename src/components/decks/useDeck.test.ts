@@ -81,6 +81,33 @@ describe('useDeck', () => {
     hook.unmount();
   });
 
+  it.each(['previous', 'invalid', 'unavailable'])('keeps a %s upload reading out of fallback readiness', async mode => {
+    vi.useFakeTimers();
+    try {
+      const { hook, p } = await setup();
+      const api = hook.result.current[1];
+      act(() => p.emit(5));
+      await act(async () => api.load({ ...track, id: 't2', youtubeId: 'vid2' }));
+      if (mode === 'invalid') p.getVideoUrl = () => 'bad url';
+      if (mode === 'unavailable') p.getVideoUrl = () => { throw new Error('offline'); };
+      p.pauseVideo.mockClear();
+      act(() => { p.emit(5); p.emit(1); });
+      expect(p.pauseVideo).toHaveBeenCalledOnce();
+      expect(hook.result.current[0].status).toBe('loading');
+      act(() => { vi.advanceTimersByTime(3000); api.play(); });
+      expect(hook.result.current[0]).toMatchObject({ status: 'error', retryable: true, cueConfirmed: false });
+      expect(p.playVideo).not.toHaveBeenCalled();
+      p.getVideoUrl = () => 'https://www.youtube.com/watch?v=vid2';
+      await act(async () => { api.retry(); });
+      act(() => p.emit(5));
+      expect(hook.result.current[0]).toMatchObject({ status: 'ready', cueConfirmed: true });
+      expect(p.playVideo).not.toHaveBeenCalled();
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('allows manual play after a missing CUED without confirming a replacement', async () => {
     vi.useFakeTimers();
     try {
