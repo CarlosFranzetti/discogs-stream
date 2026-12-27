@@ -391,6 +391,25 @@ describe('useDeck', () => {
     hook.unmount();
   });
 
+  it('cancels an unanswered start without another Play or a stale timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook, p } = await setup();
+      const api = hook.result.current[1];
+      act(() => { p.emit(5); api.toggle(); });
+      expect(hook.result.current[0]).toMatchObject({ bufferingPlay: true, status: 'ready' });
+      expect(api.canLoad()).toBe(false);
+      act(() => { api.toggle(); vi.advanceTimersByTime(4100); });
+      expect(p.playVideo).toHaveBeenCalledOnce();
+      expect(p.pauseVideo).toHaveBeenCalledOnce();
+      expect(api.canLoad()).toBe(true);
+      expect(hook.result.current[0]).toMatchObject({ bufferingPlay: false, error: null });
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a Play press the player never answers does not lock the deck for good', async () => {
     vi.useFakeTimers();
     try {
@@ -399,6 +418,8 @@ describe('useDeck', () => {
       act(() => hook.result.current[1].play());
       expect(hook.result.current[1].canLoad()).toBe(false);
       act(() => { vi.advanceTimersByTime(4100); });
+      expect(p.pauseVideo).toHaveBeenCalledOnce();
+      expect(hook.result.current[0]).toMatchObject({ bufferingPlay: false, error: 'No response. Press Play to retry.' });
       expect(hook.result.current[1].canLoad()).toBe(true);
     } finally {
       vi.useRealTimers();

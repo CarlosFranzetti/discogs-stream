@@ -566,3 +566,7 @@ PR #67 covered pending files. A delayed [YouTube CUED event](https://developers.
 ### 2026-12-27 | R4 partial provider speed data
 
 [YouTube playback rate methods](https://developers.google.com/youtube/iframe_api_reference#getPlaybackRate) report applied speed and supported choices separately. Retain each valid reading after verifying the video ID. Show N/A when current speed is unknown and keep valid choices in the hint. Tests simulate partial failures, invalid entries and recovery. No rate requests, new network calls or storage. Live upload rates require separate verification.
+
+### 2026-12-27 | R4 library startup
+
+Cloud Chrome on d3d7dba showed Pause at 0:00 on Planet Rock. [YouTube player states](https://developers.google.com/youtube/iframe_api_reference#getPlayerState) distinguish buffering (3) from playing (1). Show Cancel during initial Play and confirmed buffering. Preserve live-load protection through buffering. On four seconds without acknowledgement request pause and offer manual retry. Simulate cancellation, timeout and late timer cleanup. No new provider calls outside the player API, data access or permissions. This does not establish audible playback.
