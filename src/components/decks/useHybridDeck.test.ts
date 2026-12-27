@@ -255,6 +255,25 @@ it('keeps a cued file through a failed library lookup', async () => {
   unmount();
 });
 
+it('keeps a newly set local cue through late stream confirmation and allows a fresh load', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const { result, api, unmount } = deck();
+  act(() => { api.mountRef(document.createElement('div')); api.seek(17); api.setPitch(-3); });
+  await act(async () => api.load(libraryTrack));
+  expect(result.current[0]).toMatchObject({ switching: true });
+  act(() => { api.cuePress(); api.cueRelease(); });
+  act(() => { emitState(5); vi.advanceTimersByTime(21_000); });
+  expect(result.current[0]).toMatchObject({
+    track: { title: 'a.wav' }, time: 17, cue: 17, pitch: -3, switching: false, error: null,
+  });
+  expect(revoke).not.toHaveBeenCalled();
+  await act(async () => api.load(libraryTrack));
+  act(() => emitState(5));
+  expect(result.current[0].track?.id).toBe('library');
+  expect(revoke).toHaveBeenCalledOnce();
+  unmount();
+});
+
 it('commits the library track only on a real cue event, not the ready fallback', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const { result, api, unmount } = deck();
