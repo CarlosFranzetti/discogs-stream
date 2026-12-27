@@ -551,3 +551,8 @@ Keep the library player until the candidate reports [canplay](https://html.spec.
 ### 2026-12-26 | R4 stalled file replacement
 
 [HTML media loading](https://html.spec.whatwg.org/multipage/media.html#event-media-stalled) can stall before readiness. Use the stream replacement budget of 20 seconds for staged files. Cancel on local cue placement, clear the timer on every exit, revoke discarded URLs and ignore late callbacks. Fake clocks and simulated media cover local and library timeouts and retry. No new network or storage access. First loads are unchanged.
+
+
+### 2026-12-27 | R4 cancel a library replacement on local CUE
+
+PR #67 covered pending files. A delayed [YouTube CUED event](https://developers.google.com/youtube/iframe_api_reference#onStateChange) could still discard the local deck after setting a cue. Cancel the staged stream and its timer when pressing local CUE. Simulate a late confirmation, advance beyond timeout and request the same track again. Verify cue, position, pitch and local URL lifetime. No added network access, storage or permissions.

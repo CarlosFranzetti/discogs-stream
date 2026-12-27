@@ -368,6 +368,8 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         const state = current.current;
         cancelPending();
         if (!state || !audio.current) return remote.cuePress();
+        // Setting a cue keeps this file even when a provider confirmation arrives later.
+        abandonSwitch();
         if (state.status !== 'playing' && blockUnsafeStart()) return;
         const time = audio.current.currentTime;
         switch (cuePressAction(state.status, time, state.cue, LOCAL_CUE_TOLERANCE_SECONDS)) {

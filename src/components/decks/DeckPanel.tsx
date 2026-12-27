@@ -56,7 +56,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
   const inactive = blocked || empty || status === 'error' || (local && status === 'loading');
   const playing = status === 'playing';
   const line = 'switching' in state && state.switching
-    ? { text: 'Checking stream… Play to keep file', error: false }
+    ? { text: 'Checking stream… Play or CUE to keep file', error: false }
     : statusLine(state);
   const cover =
     track?.coverUrl && !track.coverUrl.includes('placeholder') ? track.coverUrl : undefined;
