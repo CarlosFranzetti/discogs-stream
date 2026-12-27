@@ -91,6 +91,23 @@ it('plays two independent decks with bounded vinyl pitch and mixer gain', () => 
   a.unmount(); b.unmount();
 });
 
+it.each(['missing', 'ignored', 'rejected'])('retains speed control when pitch correction is %s', mode => {
+  const { api, result, unmount } = deck();
+  act(() => api.loadFile(new File([], 'next.wav')));
+  const next = players[1];
+  Object.defineProperty(next, 'preservesPitch', {
+    get: () => mode === 'missing' ? undefined : true,
+    set: () => { if (mode === 'rejected') throw new Error('Unsupported'); },
+  });
+  act(() => next.oncanplay());
+  expect(result.current[0]).toMatchObject({ track: { title: 'next.wav' }, pitchFollowsSpeed: false });
+  act(() => api.setPitch(-8));
+  expect(next.playbackRate).toBe(0.92);
+  act(() => api.setPitch(0));
+  expect(next.playbackRate).toBe(1);
+  unmount();
+});
+
 it('nudges both ways without changing the fader and respects file limits', () => {
   const { api, player, unmount } = deck();
   act(() => { api.setPitch(2.3); api.seek(10); api.nudge(0.02); });

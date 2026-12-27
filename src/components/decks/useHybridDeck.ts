@@ -13,6 +13,7 @@ export interface FileDeck extends DeckState {
   switching?: boolean;
   processed: boolean;
   pitch: number;
+  pitchFollowsSpeed: boolean;
 }
 
 // Allow rounding drift while keeping a single 20 ms manual nudge cueable.
@@ -20,6 +21,17 @@ const LOCAL_CUE_TOLERANCE_SECONDS = 0.005;
 const REPLACEMENT_TIMEOUT_MS = 20_000;
 const speedWarning = 'Browser could not apply that speed.';
 const pitchPercent = (rate: number) => Math.round((rate - 1) * 1000) / 10;
+
+function enableVinylPitch(player: HTMLAudioElement) {
+  try {
+    // Assignment to an unsupported property would only create a JS field.
+    if (typeof player.preservesPitch !== 'boolean') return false;
+    player.preservesPitch = false;
+    return player.preservesPitch === false;
+  } catch {
+    return false;
+  }
+}
 
 /** Each deck owns one local transport. Files never enter the library or sync. */
 export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck | DeckState, HybridApi] {
@@ -178,7 +190,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       audio.current = player;
       graph.current = nextGraph;
       applyMix();
-      player.preservesPitch = false;
+      const pitchFollowsSpeed = enableVinylPitch(player);
       player.preload = 'auto';
       current.current = {
         track: {
@@ -186,7 +198,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
           genre: '', year: 0, label: '', duration: 0, coverUrl: '', youtubeId: '', source: 'collection',
         },
         status: ready ? 'ready' : 'loading', duration: ready ? player.duration : 0, videoId: null, time: 0, cue: 0,
-        processed: !!graph.current, pitch: 0, error: null, retryable: false,
+        processed: !!graph.current, pitchFollowsSpeed, pitch: 0, error: null, retryable: false,
       };
       setLocal(current.current);
       player.onloadedmetadata = () => {

@@ -556,3 +556,8 @@ Keep the library player until the candidate reports [canplay](https://html.spec.
 ### 2026-12-27 | R4 cancel a library replacement on local CUE
 
 PR #67 covered pending files. A delayed [YouTube CUED event](https://developers.google.com/youtube/iframe_api_reference#onStateChange) could still discard the local deck after setting a cue. Cancel the staged stream and its timer when pressing local CUE. Simulate a late confirmation, advance beyond timeout and request the same track again. Verify cue, position, pitch and local URL lifetime. No added network access, storage or permissions.
+
+
+### 2026-12-27 | R4 local pitch correction fallback
+
+[HTML media playback](https://html.spec.whatwg.org/multipage/media.html#dom-media-preservespitch) distinguishes playback rate from pitch correction. Check for a boolean property and confirm the disabled setting. If missing, ignored or rejected, label the control Speed and keep the file usable. Simulate these cases and test a rejected setter during Chrome WAV replacement alongside normal measured pitch. No new permissions, uploads or external calls. Safari and live provider rates remain unverified.
