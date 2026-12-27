@@ -481,7 +481,17 @@ try {
   };
   beginDrag();
   replaceA(wav(550));
+  // Simulate a browser that rejects disabling pitch correction during a swap.
+  const speedFile = players.at(-1);
+  Object.defineProperty(speedFile, 'preservesPitch', {
+    get: () => true,
+    set: () => { throw new DOMException('Unsupported', 'NotSupportedError'); },
+  });
   await wait(() => document.body.textContent.includes('550.wav'), 'Valid replacement');
+  slider('Deck A speed', 8);
+  if (speedFile.playbackRate !== 1.08 || b.paused) throw Error('Speed fallback');
+  byLabel('Reset deck A speed').click();
+  if (speedFile.playbackRate !== 1 || !byLabel('Deck B pitch')) throw Error('Speed fallback reset');
   if (captured !== null) throw Error('Replacement retained pointer');
   dragEvent('pointerup', 0, 50);
   await new Promise(resolve => setTimeout(resolve, 350));
