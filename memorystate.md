@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-27
 
-- PR #69 shipped at 00f6ca4 with 333 tests. R4 reads applied and available YouTube speeds independently. See release PR for results. Live sync, provider rates, physical split isolation and Safari remain open.
+- PR #70 shipped at d3d7dba with 335 tests. Planet Rock reported 1× and eight rates but stalled at 0:00 in cloud Chrome. R4 distinguishes pending starts from playback. See release PR for results. Live listening, sync, physical isolation and Safari remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

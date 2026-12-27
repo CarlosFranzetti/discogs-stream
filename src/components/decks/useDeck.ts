@@ -492,7 +492,13 @@ export function useDeck(options: {
       clearPlayRequest();
       if (s !== 'playing') {
         playRequestedRef.current = true;
-        playRequestTimerRef.current = window.setTimeout(clearPlayRequest, 4000);
+        update({ bufferingPlay: true, error: null });
+        playRequestTimerRef.current = window.setTimeout(() => {
+          if (!playRequestedRef.current || readyPlayerRef.current !== p) return;
+          clearPlayRequest();
+          update({ error: 'No response. Press Play to retry.' });
+          p.pauseVideo?.();
+        }, 4000);
       }
       p.playVideo();
     }
