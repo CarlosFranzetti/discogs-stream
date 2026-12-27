@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-27
 
-- PR #68 shipped at b0b0df0 with 330 tests. R4 checks local pitch correction support and retains speed control when unavailable. See release PR for evidence. Live sync, provider rates, physical split isolation and Safari remain open.
+- PR #69 shipped at 00f6ca4 with 333 tests. R4 reads applied and available YouTube speeds independently. See release PR for results. Live sync, provider rates, physical split isolation and Safari remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

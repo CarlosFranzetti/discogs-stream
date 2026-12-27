@@ -235,7 +235,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
             onDoubleClick={() => api.setPitch(0)}
           />
           <output className="font-mono text-xs tabular-nums text-primary">
-            {local ? `${pitch > 0 ? '+' : ''}${pitch.toFixed(1)}%` : speed ? speed.current + '×' : 'N/A'}
+            {local ? `${pitch > 0 ? '+' : ''}${pitch.toFixed(1)}%` : speed?.current !== undefined ? speed.current + '×' : 'N/A'}
             {!local && <span className="sr-only">{PITCH_REASON + rateHint}</span>}
           </output>
           {local ? (

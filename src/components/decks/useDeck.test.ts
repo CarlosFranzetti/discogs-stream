@@ -106,8 +106,31 @@ describe('useDeck', () => {
     hook.unmount();
   });
 
-  it('keeps playback available when rate metadata is invalid or throws', async () => {
+  it('keeps the applied speed when the upload rate list fails', async () => {
     const { hook, p } = await setup();
+    act(() => p.emit(5));
+    p.getPlaybackRate = () => 1.25;
+    p.getAvailablePlaybackRates = () => { throw Error('Unavailable'); };
+    act(() => p.opts.events.onPlaybackRateChange());
+    expect(hook.result.current[0].speed).toEqual({ current: 1.25, available: [] });
+    hook.unmount();
+  });
+
+  it('keeps valid choices without inferring a missing current speed', async () => {
+    const { hook, p } = await setup();
+    p.getAvailablePlaybackRates = () => [NaN, 0, -1, 1, 1.5, Infinity];
+    p.getPlaybackRate = () => { throw Error('Unavailable'); };
+    act(() => p.emit(5));
+    expect(hook.result.current[0].speed).toEqual({ current: undefined, available: [1, 1.5] });
+    p.getPlaybackRate = () => 1;
+    act(() => p.emit(1));
+    expect(hook.result.current[0].speed).toEqual({ current: 1, available: [1, 1.5] });
+    hook.unmount();
+  });
+
+  it('keeps playback available when both rate readings fail', async () => {
+    const { hook, p } = await setup();
+    p.getAvailablePlaybackRates = () => [];
     p.getPlaybackRate = () => NaN;
     act(() => p.emit(5));
     expect(hook.result.current[0].speed).toBeUndefined();

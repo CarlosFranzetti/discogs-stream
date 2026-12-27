@@ -561,3 +561,8 @@ PR #67 covered pending files. A delayed [YouTube CUED event](https://developers.
 ### 2026-12-27 | R4 local pitch correction fallback
 
 [HTML media playback](https://html.spec.whatwg.org/multipage/media.html#dom-media-preservespitch) distinguishes playback rate from pitch correction. Check for a boolean property and confirm the disabled setting. If missing, ignored or rejected, label the control Speed and keep the file usable. Simulate these cases and test a rejected setter during Chrome WAV replacement alongside normal measured pitch. No new permissions, uploads or external calls. Safari and live provider rates remain unverified.
+
+
+### 2026-12-27 | R4 partial provider speed data
+
+[YouTube playback rate methods](https://developers.google.com/youtube/iframe_api_reference#getPlaybackRate) report applied speed and supported choices separately. Retain each valid reading after verifying the video ID. Show N/A when current speed is unknown and keep valid choices in the hint. Tests simulate partial failures, invalid entries and recovery. No rate requests, new network calls or storage. Live upload rates require separate verification.

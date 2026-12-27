@@ -18,7 +18,7 @@ export interface DeckState {
   bufferingPlay?: boolean;
   /** Only the provider's CUED event can confirm a staged source switch. */
   cueConfirmed?: boolean;
-  speed?: { current: number; available: number[] };
+  speed?: { current?: number; available: number[] };
   track: Track | null;
   videoId: string | null;
   status: DeckStatus;
@@ -210,14 +210,21 @@ export function useDeck(options: {
     try {
       const url = player.getVideoUrl?.();
       if (!url || new URL(url).searchParams.get('v') !== id) return;
-      const current = player.getPlaybackRate?.();
-      if (!current || !Number.isFinite(current) || current <= 0) return;
-      const rates = player.getAvailablePlaybackRates?.();
-      const available = Array.isArray(rates) ? rates.filter(n => Number.isFinite(n) && n > 0) : [];
-      return { current, available };
     } catch {
       return;
     }
+    // Either provider method can be unavailable independently.
+    let current: number | undefined;
+    let available: number[] = [];
+    try {
+      const rate = player.getPlaybackRate?.();
+      if (typeof rate === 'number' && Number.isFinite(rate) && rate > 0) current = rate;
+    } catch { /* No confirmed current speed. */ }
+    try {
+      const rates = player.getAvailablePlaybackRates?.();
+      if (Array.isArray(rates)) available = rates.filter(n => Number.isFinite(n) && n > 0);
+    } catch { /* Keep the confirmed current speed. */ }
+    if (current !== undefined || available.length) return { current, available };
   }, []);
 
   const onPlayerState = useCallback(
