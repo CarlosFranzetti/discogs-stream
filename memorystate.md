@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-26
 
-- PR #65 shipped at 581b6c4 with 323 tests. R4 follow-up protects a library selection during local file validation. See release PR for results. Live sync, provider rates, physical split isolation and Safari remain open.
+- PR #66 shipped at 285f719 with 326 tests. R4 follow-up bounds stalled replacement files and protects a new local cue. See release PR for results. Live sync, provider rates, physical split isolation and Safari remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

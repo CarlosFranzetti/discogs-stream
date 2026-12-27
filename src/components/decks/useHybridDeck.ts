@@ -17,6 +17,7 @@ export interface FileDeck extends DeckState {
 
 // Allow rounding drift while keeping a single 20 ms manual nudge cueable.
 const LOCAL_CUE_TOLERANCE_SECONDS = 0.005;
+const REPLACEMENT_TIMEOUT_MS = 20_000;
 const speedWarning = 'Browser could not apply that speed.';
 const pitchPercent = (rate: number) => Math.round((rate - 1) * 1000) / 10;
 
@@ -28,7 +29,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
   const audio = useRef<HTMLAudioElement | null>(null);
   const graph = useRef<ReturnType<typeof connectFile> | null>(null);
   const routing = useRef<Routing>(normal);
-  const pending = useRef<HTMLAudioElement | null>(null);
+  const pending = useRef<{ player: HTMLAudioElement; timer: ReturnType<typeof setTimeout> } | null>(null);
   const switchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const volume = useRef(1);
   const preview = useRef(false);
@@ -75,10 +76,16 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       remote.eject();
       update({ switching: false, error });
     }
-    function cancelPending() {
-      const candidate = pending.current;
-      if (!candidate) return;
+    function takePending() {
+      const entry = pending.current;
+      if (!entry) return;
       pending.current = null;
+      clearTimeout(entry.timer);
+      return entry.player;
+    }
+    function cancelPending() {
+      const candidate = takePending();
+      if (!candidate) return;
       candidate.oncanplay = candidate.onerror = null;
       URL.revokeObjectURL(candidate.src);
       candidate.removeAttribute('src');
@@ -124,15 +131,19 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         if (current.current) update({ error });
         else replacement.report(error);
       }
-      pending.current = player;
+      const timer = setTimeout(() => {
+        if (pending.current?.player !== player) return;
+        rejectCandidate('File timed out. Original track kept.');
+      }, REPLACEMENT_TIMEOUT_MS);
+      pending.current = { player, timer };
       update({ error: null });
       player.preload = 'auto';
       player.onerror = () => {
-        if (pending.current !== player) return;
+        if (pending.current?.player !== player) return;
         rejectCandidate('Invalid audio. Original track kept.');
       };
       player.oncanplay = () => {
-        if (pending.current !== player) return;
+        if (pending.current?.player !== player) return;
         if (!canLoad()) { cancelPending(); return; }
         if (!Number.isFinite(player.duration) || player.duration <= 0) {
           rejectCandidate('Invalid duration. Original track kept.');
@@ -160,7 +171,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
           return;
         }
       }
-      pending.current = null;
+      takePending();
       player.oncanplay = null;
       remote.eject();
       dispose();
@@ -298,7 +309,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
           abandonSwitch();
           cancelPending();
           update({ switching: true, error: null });
-          switchTimer.current = setTimeout(() => abandonSwitch('Stream timed out. Original track kept.'), 20000);
+          switchTimer.current = setTimeout(() => abandonSwitch('Stream timed out. Original track kept.'), REPLACEMENT_TIMEOUT_MS);
           await remote.load(track);
           return;
         }
@@ -355,10 +366,8 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       },
       cuePress() {
         const state = current.current;
-        if (!state || !audio.current) {
-          cancelPending();
-          return remote.cuePress();
-        }
+        cancelPending();
+        if (!state || !audio.current) return remote.cuePress();
         if (state.status !== 'playing' && blockUnsafeStart()) return;
         const time = audio.current.currentTime;
         switch (cuePressAction(state.status, time, state.cue, LOCAL_CUE_TOLERANCE_SECONDS)) {
