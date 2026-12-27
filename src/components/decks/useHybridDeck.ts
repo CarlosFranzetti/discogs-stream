@@ -22,7 +22,7 @@ const pitchPercent = (rate: number) => Math.round((rate - 1) * 1000) / 10;
 
 /** Each deck owns one local transport. Files never enter the library or sync. */
 export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck | DeckState, HybridApi] {
-  const [stream, remote] = useDeck(options);
+  const [stream, remote, replacement] = useDeck(options);
   const [local, setLocal] = useState<FileDeck | null>(null);
   const current = useRef<FileDeck | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -111,25 +111,31 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       abandonSwitch();
       cancelPending();
       const player = new Audio();
-      if (!current.current?.duration || current.current.status === 'error') {
+      const keepOriginal = current.current
+        ? current.current.duration > 0 && current.current.status !== 'error'
+        : replacement.hasTrack();
+      if (!keepOriginal) {
         install(file, player, false);
         return;
       }
-      // Keep the current local transport intact until the browser decodes the replacement.
+      // Do not eject either source until the candidate is playable.
+      function rejectCandidate(error: string) {
+        cancelPending();
+        if (current.current) update({ error });
+        else replacement.report(error);
+      }
       pending.current = player;
       update({ error: null });
       player.preload = 'auto';
       player.onerror = () => {
         if (pending.current !== player) return;
-        cancelPending();
-        update({ error: 'Invalid audio. Original track kept.' });
+        rejectCandidate('Invalid audio. Original track kept.');
       };
       player.oncanplay = () => {
         if (pending.current !== player) return;
         if (!canLoad()) { cancelPending(); return; }
         if (!Number.isFinite(player.duration) || player.duration <= 0) {
-          cancelPending();
-          update({ error: 'Invalid duration. Original track kept.' });
+          rejectCandidate('Invalid duration. Original track kept.');
           return;
         }
         install(file, player, true);
@@ -307,7 +313,10 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         remote.eject();
       },
       toggle() {
-        if (!audio.current) return remote.toggle();
+        if (!audio.current) {
+          cancelPending();
+          return remote.toggle();
+        }
         if (preview.current) { play(); return; }
         if (current.current?.status === 'playing') pause();
         else play();
@@ -346,7 +355,10 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       },
       cuePress() {
         const state = current.current;
-        if (!state || !audio.current) return remote.cuePress();
+        if (!state || !audio.current) {
+          cancelPending();
+          return remote.cuePress();
+        }
         if (state.status !== 'playing' && blockUnsafeStart()) return;
         const time = audio.current.currentTime;
         switch (cuePressAction(state.status, time, state.cue, LOCAL_CUE_TOLERANCE_SECONDS)) {
@@ -373,7 +385,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       }
     }
     return { api, dispose, settleSwitch };
-  }, [remote]);
+  }, [remote, replacement]);
 
   useEffect(() => controls.dispose, [controls]);
   useEffect(() => { controls.settleSwitch(stream); }, [controls, stream]);

@@ -170,6 +170,37 @@ it('ignores late callbacks after another selection, play or eject', () => {
   unmount();
 });
 
+it('keeps a paused library selection through failed local replacements until canplay', async () => {
+  const { result, unmount } = renderHook(() => useHybridDeck({ resolveVideoId: async () => null }));
+  const api = result.current[1];
+  act(() => api.mountRef(document.createElement('div')));
+  await act(async () => api.load(libraryTrack));
+  act(() => { emitState(5); emitState(2); });
+  act(() => { api.loadFile(new File([], 'broken.wav')); players[0].onerror(); });
+  expect(result.current[0]).toMatchObject({ status: 'paused', track: libraryTrack, error: 'Invalid audio. Original track kept.' });
+  act(() => { api.loadFile(new File([], 'bad.wav')); players[1].duration = Infinity; players[1].oncanplay(); });
+  expect(result.current[0].track?.id).toBe('library');
+  expect(revoke).toHaveBeenCalledTimes(2);
+  act(() => api.loadFile(new File([], 'good.wav')));
+  expect(result.current[0].track?.id).toBe('library');
+  act(() => players[2].oncanplay());
+  expect(result.current[0].track?.title).toBe('good.wav');
+  unmount();
+});
+
+it.each(['toggle', 'cuePress'] as const)('cancels a pending file on library %s', async command => {
+  const { result, unmount } = renderHook(() => useHybridDeck({ resolveVideoId: async () => null }));
+  const api = result.current[1];
+  act(() => api.mountRef(document.createElement('div')));
+  await act(async () => api.load(libraryTrack));
+  act(() => { emitState(5); api.loadFile(new File([], 'late.wav')); });
+  const stale = players[0].oncanplay;
+  act(() => { api[command](); stale(); });
+  expect(revoke).toHaveBeenCalledOnce();
+  expect(result.current[0].track?.id).toBe('library');
+  unmount();
+});
+
 it('keeps a cued file through a failed library lookup', async () => {
   const { result, api, unmount } = deck();
   act(() => { api.seek(8); api.cuePress(); api.setPitch(4); });
