@@ -108,7 +108,7 @@ export function useDeck(options: {
    * a different one.
    */
   resolveVideoId: (track: Track, failedIds: string[]) => Promise<string | null>;
-}): [DeckState, DeckApi] {
+}) {
   const [state, setState] = useState<DeckState>(EMPTY_STATE);
   const stateRef = useRef<DeckState>(EMPTY_STATE);
   const resolveRef = useRef(options.resolveVideoId);
@@ -675,5 +675,13 @@ export function useDeck(options: {
     [load, canLoad, play, pause, toggle, seek, nudge, cuePress, cueRelease, retry, setVolume, eject, mountRef],
   );
 
-  return [state, api];
+  // Hybrid file validation needs the latest selection even before React renders.
+  const replacement = useMemo(() => ({
+    hasTrack: () => !!stateRef.current.track && stateRef.current.status !== 'error',
+    report: (error: string) => {
+      if (canLoad() && stateRef.current.status !== 'error') update({ error });
+    },
+  }), [canLoad, update]);
+
+  return [state, api, replacement] as const;
 }

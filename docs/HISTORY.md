@@ -541,3 +541,8 @@ Before PLAYING, a timeline seek or nudge took the paused seek path and sent paus
 ### 2026-12-26 | R4 stereo loss while playing
 
 PR #64 guarded restart. Recheck during split playback on [sinkchange](https://webaudio.github.io/web-audio-api/#eventdef-audiocontext-sinkchange), mixer updates and [media time updates](https://html.spec.whatwg.org/multipage/media.html#event-media-timeupdate). Pause the affected deck on reported mono output and require manual restart. Chrome changes the destination channel count with and without a synthetic event. Detection can lag and cannot observe downstream OS mixing. Physical switches and cable isolation remain unverified. No device IDs, permission requests or network changes.
+
+
+### 2026-12-26 | R4 library-to-file replacement
+
+Keep the library player until the candidate reports [canplay](https://html.spec.whatwg.org/multipage/media.html#event-media-canplay) with finite positive duration. Failed candidates release their blob URL. Play and CUE cancel pending replacement. Simulated library and media events cover decode failure, invalid duration, successful replacement and late callbacks. No file upload or new provider access. Initial readiness cannot guarantee later decoding.
