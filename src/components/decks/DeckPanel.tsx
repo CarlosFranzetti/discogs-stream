@@ -55,7 +55,7 @@ export function DeckPanel({ id, state, api, onDropTrackId, mirrored = false, not
 
   const empty = status === 'empty' || status === 'resolving';
   const blocked = split && 'processed' in state && !state.processed && status !== 'error' && status !== 'loading';
-  const inactive = blocked || empty || status === 'error' || (local && status === 'loading');
+  const inactive = blocked || empty || status === 'error' || status === 'loading';
   const playing = status === 'playing';
   const line = 'switching' in state && state.switching
     ? { text: 'Checking stream… Play or CUE to keep file', error: false }
