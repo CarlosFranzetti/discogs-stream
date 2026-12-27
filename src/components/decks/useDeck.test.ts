@@ -61,6 +61,41 @@ beforeEach(() => {
 });
 
 describe('useDeck', () => {
+  it('blocks transport while loading even after a late pause or end', async () => {
+    const { hook, p } = await setup();
+    const api = hook.result.current[1];
+    act(() => {
+      p.emit(2);
+      p.emit(0);
+      api.toggle();
+      api.cuePress();
+      api.seek(8);
+      api.nudge(0.2);
+    });
+    expect(hook.result.current[0].status).toBe('loading');
+    expect(p.playVideo).not.toHaveBeenCalled();
+    expect(p.seekTo).not.toHaveBeenCalled();
+    expect(api.canLoad()).toBe(true);
+    act(() => { p.emit(5); api.toggle(); });
+    expect(p.playVideo).toHaveBeenCalledOnce();
+    hook.unmount();
+  });
+
+  it('allows manual play after a missing CUED without confirming a replacement', async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook, p } = await setup();
+      act(() => { vi.advanceTimersByTime(3000); });
+      expect(hook.result.current[0]).toMatchObject({ status: 'ready', cueConfirmed: false });
+      expect(p.playVideo).not.toHaveBeenCalled();
+      act(() => hook.result.current[1].play());
+      expect(p.playVideo).toHaveBeenCalledOnce();
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(['play', 'cuePress'] as const)('releases blocked %s without automatic retries', async action => {
     const { hook, p } = await setup();
     const api = hook.result.current[1];

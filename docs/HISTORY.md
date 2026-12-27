@@ -570,3 +570,7 @@ PR #67 covered pending files. A delayed [YouTube CUED event](https://developers.
 ### 2026-12-27 | R4 library startup
 
 Cloud Chrome on d3d7dba showed Pause at 0:00 on Planet Rock. [YouTube player states](https://developers.google.com/youtube/iframe_api_reference#getPlayerState) distinguish buffering (3) from playing (1). Show Cancel during initial Play and confirmed buffering. Preserve live-load protection through buffering. On four seconds without acknowledgement request pause and offer manual retry. Simulate cancellation, timeout and late timer cleanup. No new provider calls outside the player API, data access or permissions. This does not establish audible playback.
+
+### 2026-12-27 | R4 library transport readiness
+
+On ff0d232 the demo accepted Play before iframe initialization with no response. [YouTube IFrame API](https://developers.google.com/youtube/iframe_api_reference#onReady) separates player readiness from a cued video. Disable transport during loading, including shortcuts. Ignore late pause and end while loading. Keep the three-second fallback after a cue command for missing CUED, including same-upload retries. It cannot confirm a staged replacement. No automatic Play, new permissions, storage or backend changes. Tests simulate provider events. Live listening and physical routing remain open.

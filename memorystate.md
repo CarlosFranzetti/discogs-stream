@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-27
 
-- PR #70 shipped at d3d7dba with 335 tests. Planet Rock reported 1× and eight rates but stalled at 0:00 in cloud Chrome. R4 distinguishes pending starts from playback. See release PR for results. Live listening, sync, physical isolation and Safari remain open.
+- PR #71 shipped at ff0d232 with 336 tests. Planet Rock confirmed Cancel in cloud Chrome after Retry, still at 0:00. R4 locks library transport during loading. See release PR for checks. Live listening, sync, physical isolation and Safari remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 

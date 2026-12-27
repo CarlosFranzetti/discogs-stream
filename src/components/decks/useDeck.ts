@@ -231,6 +231,8 @@ export function useDeck(options: {
     (code: number) => {
       const current = stateRef.current.status;
       if (current === 'empty' || current === 'resolving' || current === 'error') return;
+      // A previous source can finish pausing while the new one loads.
+      if (current === 'loading' && (code === 2 || code === 0)) return;
       if (code === 3 && playRequestedRef.current) {
         // Buffering is an answer. Keep the guard until playback, cancellation or failure.
         stopRequestTimer();
@@ -271,6 +273,18 @@ export function useDeck(options: {
     if (playerTimeoutRef.current) clearTimeout(playerTimeoutRef.current);
     playerTimeoutRef.current = null;
   }, []);
+
+  // A re-cue can omit CUED. Only arm this after onReady and a cue command.
+  // Fallback readiness never confirms a staged source replacement.
+  const watchCue = useCallback((videoId: string, token: number) => {
+    later(() => {
+      const state = stateRef.current;
+      if (token !== tokenRef.current || state.status !== 'loading' ||
+          state.videoId !== videoId || cuedIdRef.current !== videoId) return;
+      update({ status: 'ready' });
+      readNow();
+    }, 3000);
+  }, [later, readNow, update]);
 
   const ensurePlayer = useCallback(
     (yt: typeof YT): Promise<PlayerMethods> => {
@@ -350,6 +364,7 @@ export function useDeck(options: {
                 if (p && typeof p.cueVideoById === 'function') {
                   update({ status: 'loading', cueConfirmed: false, speed: undefined });
                   p.cueVideoById(s.videoId);
+                  watchCue(s.videoId, tokenRef.current);
                   return;
                 }
               } else if (plan === 'fallback' && s.track) {
@@ -382,7 +397,7 @@ export function useDeck(options: {
       });
       return promise;
     },
-    [onPlayerState, update, clearPlayerTimeout, readSpeed, clearPlayRequest],
+    [onPlayerState, update, clearPlayerTimeout, readSpeed, clearPlayRequest, watchCue],
   );
 
   /** Resolve a video for `track` (skipping ones already found unplayable) and cue it. */
@@ -415,15 +430,10 @@ export function useDeck(options: {
         if (token !== tokenRef.current) return;
         if (typeof player.setVolume === 'function') player.setVolume(volumeRef.current);
         cuedIdRef.current = videoId;
-        if (typeof player.cueVideoById === 'function') player.cueVideoById(videoId);
+        if (typeof player.cueVideoById !== 'function') throw new Error('Cannot cue video');
         clearWatch();
-        // Fallback in case the cued event never arrives (e.g. same video re-cued).
-        later(() => {
-          if (token === tokenRef.current && stateRef.current.status === 'loading') {
-            update({ status: 'ready' });
-            readNow();
-          }
-        }, 3000);
+        player.cueVideoById(videoId);
+        watchCue(videoId, token);
         // The real duration is only known once the player has the video.
         const pollDuration = (n: number) => {
           if (token !== tokenRef.current) return;
@@ -437,7 +447,7 @@ export function useDeck(options: {
         update({ status: 'error', error: 'Player failed to start', retryable: true });
       }
     },
-    [ensurePlayer, update, readNow, later, clearWatch],
+    [ensurePlayer, update, readNow, later, clearWatch, watchCue],
   );
   cueRef.current = cue;
 
@@ -475,7 +485,7 @@ export function useDeck(options: {
   const play = useCallback(() => {
     const p = readyPlayerRef.current;
     const s = stateRef.current.status;
-    if (!p || s === 'empty' || s === 'resolving' || s === 'error') return;
+    if (!p || s === 'empty' || s === 'resolving' || s === 'loading' || s === 'error') return;
     clearNudge();
     // Latch an already buffering preview without issuing another play command.
     if (previewRef.current && bufferingPreview.current) {
@@ -547,7 +557,7 @@ export function useDeck(options: {
     (seconds: number) => {
       const p = readyPlayerRef.current;
       const s = stateRef.current.status;
-      if (!p || s === 'empty' || s === 'resolving' || s === 'error' || !Number.isFinite(seconds) || startingPlayback()) return;
+      if (!p || s === 'empty' || s === 'resolving' || s === 'loading' || s === 'error' || !Number.isFinite(seconds) || startingPlayback()) return;
       // A later timeline jump supersedes any queued relative movement.
       clearNudge();
       const max = stateRef.current.duration > 0 ? stateRef.current.duration : Infinity;
@@ -567,7 +577,7 @@ export function useDeck(options: {
 
   const nudge = useCallback(
     (deltaSeconds: number) => {
-      if (startingPlayback()) return;
+      if (stateRef.current.status === 'loading' || startingPlayback()) return;
       const n = nudgeRef.current;
       n.pending += deltaSeconds;
       const flush = () => {
@@ -587,7 +597,7 @@ export function useDeck(options: {
   );
 
   const cuePress = useCallback(() => {
-    if (previewRef.current || playRequestedRef.current) return;
+    if (stateRef.current.status === 'loading' || previewRef.current || playRequestedRef.current) return;
     const s = stateRef.current;
     clearNudge();
     const t = freshTime();
