@@ -546,3 +546,8 @@ PR #64 guarded restart. Recheck during split playback on [sinkchange](https://we
 ### 2026-12-26 | R4 library-to-file replacement
 
 Keep the library player until the candidate reports [canplay](https://html.spec.whatwg.org/multipage/media.html#event-media-canplay) with finite positive duration. Failed candidates release their blob URL. Play and CUE cancel pending replacement. Simulated library and media events cover decode failure, invalid duration, successful replacement and late callbacks. No file upload or new provider access. Initial readiness cannot guarantee later decoding.
+
+
+### 2026-12-26 | R4 stalled file replacement
+
+[HTML media loading](https://html.spec.whatwg.org/multipage/media.html#event-media-stalled) can stall before readiness. Use the stream replacement budget of 20 seconds for staged files. Cancel on local cue placement, clear the timer on every exit, revoke discarded URLs and ignore late callbacks. Fake clocks and simulated media cover local and library timeouts and retry. No new network or storage access. First loads are unchanged.

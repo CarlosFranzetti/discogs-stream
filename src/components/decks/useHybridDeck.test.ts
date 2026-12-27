@@ -156,6 +156,51 @@ it('retains cue, pitch and position when a replacement fails', () => {
   expect(revoke).toHaveBeenCalledTimes(3);
 });
 
+it('expires a stalled file without changing cue, pitch or position and ignores late readiness', () => {
+  vi.useFakeTimers();
+  const { api, result, unmount } = deck();
+  act(() => { api.seek(9); api.cuePress(); api.seek(12); api.setPitch(-3); });
+  act(() => api.loadFile(new File([], 'stalled.wav')));
+  const late = players[1].oncanplay;
+  act(() => { vi.advanceTimersByTime(20_000); late(); });
+  expect(result.current[0]).toMatchObject({
+    track: { title: 'a.wav' }, cue: 9, time: 12, pitch: -3, error: 'File timed out. Original track kept.',
+  });
+  expect(revoke).toHaveBeenCalledWith('blob:track-2');
+  expect(players[1].load).toHaveBeenCalledOnce();
+  act(() => { api.loadFile(new File([], 'retry.wav')); players[2].oncanplay(); });
+  expect(vi.getTimerCount()).toBe(0);
+  expect(result.current[0]).toMatchObject({ track: { title: 'retry.wav' }, error: null });
+  unmount();
+});
+
+it('setting a new local cue cancels a pending replacement', () => {
+  vi.useFakeTimers();
+  const { api, result, unmount } = deck();
+  act(() => { api.seek(17); api.loadFile(new File([], 'pending.wav')); });
+  const late = players[1].oncanplay;
+  act(() => { api.cuePress(); late(); });
+  expect(result.current[0]).toMatchObject({ track: { title: 'a.wav' }, cue: 17 });
+  expect(vi.getTimerCount()).toBe(0);
+  expect(revoke).toHaveBeenCalledWith('blob:track-2');
+  unmount();
+});
+
+it('expires a stalled file over a paused library track', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const { result, unmount } = renderHook(() => useHybridDeck({ resolveVideoId: async () => null }));
+  const api = result.current[1];
+  act(() => api.mountRef(document.createElement('div')));
+  await act(async () => api.load(libraryTrack));
+  act(() => { emitState(5); emitState(2); api.loadFile(new File([], 'pending.wav')); });
+  act(() => { vi.advanceTimersByTime(20_000); });
+  expect(result.current[0]).toMatchObject({
+    track: libraryTrack, status: 'paused', error: 'File timed out. Original track kept.',
+  });
+  expect(revoke).toHaveBeenCalledOnce();
+  unmount();
+});
+
 it('ignores late callbacks after another selection, play or eject', () => {
   const { api, result, unmount } = deck();
   act(() => api.loadFile(new File([], 'first.wav')));
