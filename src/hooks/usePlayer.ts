@@ -1,3 +1,4 @@
+import { requestVideoPlay } from '@/lib/videoVisibility';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Track } from '@/types/track';
 import { mockTracks, shuffleTracks } from '@/data/mockTracks';
@@ -300,9 +301,7 @@ export function usePlayer(
     }
     setCurrentTime(0);
     setTimeout(() => {
-      if (playerRef.current && typeof playerRef.current.playVideo === 'function') {
-        playerRef.current.playVideo();
-      }
+      requestVideoPlay(playerRef.current);
       setIsPlaying(true);
     }, 100);
   }, [initialTracks, filterDisliked, isOrdered, playlist]);
@@ -355,7 +354,7 @@ export function usePlayer(
   // call checks for the method first.
   const play = useCallback(() => {
     const yt = playerRef.current;
-    if (yt && typeof yt.playVideo === 'function') yt.playVideo();
+    requestVideoPlay(yt);
     setIsPlaying(true);
   }, []);
 
@@ -382,9 +381,7 @@ export function usePlayer(
     setCurrentTime(0);
     setCurrentIndex((prev) => (prev + 1) % length);
     setTimeout(() => {
-      if (playerRef.current && typeof playerRef.current.playVideo === 'function') {
-        playerRef.current.playVideo();
-      }
+      requestVideoPlay(playerRef.current);
       setIsPlaying(true);
     }, 100);
   }, []);
@@ -395,9 +392,7 @@ export function usePlayer(
     setCurrentTime(0);
     setCurrentIndex((prev) => (prev - 1 + length) % length);
     setTimeout(() => {
-      if (playerRef.current && typeof playerRef.current.playVideo === 'function') {
-        playerRef.current.playVideo();
-      }
+      requestVideoPlay(playerRef.current);
       setIsPlaying(true);
     }, 100);
   }, []);
@@ -413,7 +408,7 @@ export function usePlayer(
     setCurrentIndex(nextIdx);
     setTimeout(() => {
       const yt = playerRef.current;
-      if (yt && typeof yt.playVideo === 'function') yt.playVideo();
+      requestVideoPlay(yt);
       setIsPlaying(true);
     }, 100);
   }, [playlist, currentIndex]);
@@ -432,7 +427,7 @@ export function usePlayer(
     setCurrentIndex(firstOfPrev !== -1 ? firstOfPrev : i);
     setTimeout(() => {
       const yt = playerRef.current;
-      if (yt && typeof yt.playVideo === 'function') yt.playVideo();
+      requestVideoPlay(yt);
       setIsPlaying(true);
     }, 100);
   }, [playlist, currentIndex]);
@@ -453,7 +448,7 @@ export function usePlayer(
     seekResumeTimerRef.current = window.setTimeout(() => {
       seekResumeTimerRef.current = null;
       const player = playerRef.current;
-      if (player && typeof player.playVideo === 'function') player.playVideo();
+      requestVideoPlay(player);
       setIsPlaying(true);
     }, 150);
   }, []);
@@ -500,9 +495,7 @@ export function usePlayer(
     setCurrentIndex(index);
     // Force playback to start immediately
     setTimeout(() => {
-      if (playerRef.current && typeof playerRef.current.playVideo === 'function') {
-        playerRef.current.playVideo();
-      }
+      requestVideoPlay(playerRef.current);
       setIsPlaying(true);
     }, 100);
   }, []);

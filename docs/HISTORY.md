@@ -626,3 +626,9 @@ Remove the hidden title preload. Use the artwork space for a linked video, prese
 [PR #79](https://github.com/CarlosFranzetti/discogs-stream/pull/79) passed 355 tests and muted Chrome checks. Preview 8ff1ce4 and production 9ad51d7 served four routes.
 
 Increase transport buttons from 20 to 28px minimums to the project target of 40px. See [W3C target size guidance](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html). Give the volume track a 40px hit area and name its slider. Handle zero-detail activation for keyboard and assistive input without repeating the pointer step. Simulate input and measure eight buttons plus volume in Chrome containers 296, 343 and 396px wide by 96px high. No new data, storage, provider or permission access. Physical touch remains open. The startup visibility gate does not guard all resume calls in usePlayer and YouTubePlayer. Review separately. Release evidence in PR.
+
+### 2026-12-28 | R5 single-player resume
+
+[PR #80](https://github.com/CarlosFranzetti/discogs-stream/pull/80) passed 357 tests, 27 mobile target measurements and muted Chrome checks. Preview 196e308 and production ec3f289 served four routes.
+
+[YouTube scripted playback](https://developers.google.com/youtube/terms/required-minimum-functionality) requires more than half visibility for automatic starts. Reuse the 51% viewport signal across transport, seek resume, ready and retry calls. Coalesce blocked starts per player, clear on pause, cue paused changes and stop retrying a hidden code 5 error. Keep the same embed during scroll. Weak references only, no new network endpoints or persisted state. Test with a simulated provider and Chrome clipping. Modal overlap, live playback, device interruptions and physical output are separate checks. Release results in PR.
