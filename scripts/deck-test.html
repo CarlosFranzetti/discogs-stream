@@ -205,16 +205,9 @@ try {
   await checkTones(220, 330 * 1.08);
   slider('Deck A pitch', -8);
   await checkTones(220 * 0.92, 330 * 1.08);
-  for (const id of ['A', 'B']) {
-    for (const band of ['High', 'Mid', 'Low']) {
-      const label = 'Channel ' + id + ' ' + band;
-      slider(label, 3);
-      await wait(() => byLabel(label).getAttribute('aria-valuetext') === '3 dB', label);
-    }
-    byLabel('Reset channel ' + id + ' EQ').click();
-    await wait(() => ['High', 'Mid', 'Low'].every(band => byLabel('Channel ' + id + ' ' + band).value === '0'), 'Flat ' + id);
-  }
   // Measure both sides of each stereo path with the crossfader centered.
+  const initialMaster = Number(byLabel('Master volume').value);
+  slider('Master volume', 1);
   const doubleClick = label => byLabel(label).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
   const stereoLevels = async (gainA, gainB, message) => {
     const meters = [al, ar, bl, br];
@@ -225,7 +218,8 @@ try {
     }), message);
     if (a.paused || b.paused) throw Error(message + ' interrupted playback');
   };
-  await wait(() => [al, ar, bl, br].every(meter => meter() > 0.05), 'Stereo baseline');
+  const settleAt = a.currentTime + 0.15;
+  await wait(() => a.currentTime >= settleAt && [al, ar, bl, br].every(meter => meter() > 0.05), 'Stereo baseline');
   const baseline = [al(), ar(), bl(), br()];
   for (const id of ['A', 'B']) {
     const label = 'Channel ' + id + ' volume';
@@ -240,6 +234,17 @@ try {
   await stereoLevels(0.5, 0.5, 'Half master');
   doubleClick('Master volume');
   await stereoLevels(1, 1, 'Master reset');
+  slider('Master volume', initialMaster);
+  await stereoLevels(initialMaster, initialMaster, 'Restore default master');
+  for (const id of ['A', 'B']) {
+    for (const band of ['High', 'Mid', 'Low']) {
+      const label = 'Channel ' + id + ' ' + band;
+      slider(label, 3);
+      await wait(() => byLabel(label).getAttribute('aria-valuetext') === '3 dB', label);
+    }
+    byLabel('Reset channel ' + id + ' EQ').click();
+    await wait(() => ['High', 'Mid', 'Low'].every(band => byLabel('Channel ' + id + ' ' + band).value === '0'), 'Flat ' + id);
+  }
   slider('Channel A Low', -12);
   await wait(() => al() < 0.036 && al() > 0.01 && bl() > 0.04, 'Independent bass attenuation');
   byLabel('Reset channel A EQ').click();
