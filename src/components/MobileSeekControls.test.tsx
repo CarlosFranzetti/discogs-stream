@@ -12,41 +12,66 @@ describe('MobileTimeline drag', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const area = (c: HTMLElement) => c.querySelector('.cursor-pointer') as HTMLElement;
-
-  it('seeks once on release, not on every move', () => {
+  function setup() {
     const onSeek = vi.fn();
-    const { container } = render(<MobileTimeline currentTime={0} duration={200} onSeek={onSeek} />);
-    fireEvent.mouseDown(area(container), { clientX: 10 });
-    fireEvent.mouseMove(document, { clientX: 30 });
-    fireEvent.mouseMove(document, { clientX: 50 });
+    const timeline = (trackId: string) => (
+      <MobileTimeline currentTime={0} duration={200} trackId={trackId} onSeek={onSeek} />
+    );
+    const view = render(timeline('A'));
+    const area = view.container.querySelector('.cursor-pointer') as HTMLElement;
+    area.setPointerCapture = vi.fn();
+    const send = (type: string, clientX: number, pointerId = 1, button = 0) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, button });
+      fireEvent(area, Object.assign(event, { pointerId, isPrimary: pointerId === 1, pointerType: 'touch' }));
+    };
+    return { area, send, onSeek, change: () => view.rerender(timeline('B')), unmount: view.unmount };
+  }
+
+  it('captures the drag and seeks once at release despite compatibility mouse events', () => {
+    const { area, send, onSeek } = setup();
+    expect(area.classList.contains('touch-none')).toBe(true);
+    send('pointerdown', 10);
+    expect(area.setPointerCapture).toHaveBeenCalledWith(1);
+    send('pointermove', 30);
+    send('pointermove', 40);
     expect(onSeek).not.toHaveBeenCalled();
-    fireEvent.mouseUp(document);
+    send('pointerup', 50);
+    fireEvent.mouseDown(area, { clientX: 50 });
+    fireEvent.mouseUp(area, { clientX: 50 });
+    fireEvent.click(area);
     expect(onSeek).toHaveBeenCalledTimes(1);
     expect(onSeek).toHaveBeenCalledWith(100);
-    fireEvent.mouseMove(document, { clientX: 90 });
-    fireEvent.mouseUp(document);
+  });
+
+  it('ignores secondary input and clamps an outside release', () => {
+    const { send, onSeek } = setup();
+    send('pointerdown', 10, 1, 2);
+    send('pointerup', 10, 1, 2);
+    send('pointerdown', 20, 2);
+    send('pointerup', 20, 2);
+    send('pointerdown', 30);
+    send('pointerdown', 90, 2);
+    send('pointerup', 90, 2);
+    send('pointercancel', 90, 2);
+    expect(onSeek).not.toHaveBeenCalled();
+    send('pointerup', 120);
     expect(onSeek).toHaveBeenCalledTimes(1);
+    expect(onSeek).toHaveBeenCalledWith(200);
   });
 
-  it('abandons a touch drag on touchcancel without seeking', () => {
-    const onSeek = vi.fn();
-    const { container } = render(<MobileTimeline currentTime={0} duration={200} onSeek={onSeek} />);
-    fireEvent.touchStart(area(container), { touches: [{ clientX: 20 }] });
-    fireEvent.touchMove(document, { touches: [{ clientX: 60 }] });
-    fireEvent.touchCancel(document);
-    fireEvent.touchEnd(document);
-    expect(onSeek).not.toHaveBeenCalled();
-  });
-
-  it('removes its document listeners on unmount mid-drag', () => {
-    const onSeek = vi.fn();
-    const { container, unmount } = render(<MobileTimeline currentTime={0} duration={200} onSeek={onSeek} />);
-    fireEvent.mouseDown(area(container), { clientX: 10 });
-    unmount();
-    fireEvent.mouseUp(document);
-    expect(onSeek).not.toHaveBeenCalled();
-  });
+  it.each(['pointercancel', 'lostpointercapture', 'blur', 'track change', 'unmount'])(
+    'abandons a drag on %s', reason => {
+      const { send, change, unmount, onSeek } = setup();
+      send('pointerdown', 10);
+      send('pointermove', 30);
+      if (reason === 'blur') fireEvent.blur(window);
+      else if (reason === 'track change') change();
+      else if (reason === 'unmount') unmount();
+      else send(reason, 30);
+      send('pointerup', 60);
+      expect(onSeek).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('MobileTransportControls hold-to-scan', () => {

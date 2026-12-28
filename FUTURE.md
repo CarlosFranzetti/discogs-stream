@@ -17,7 +17,7 @@ Historical mobile UX audit backlog (tracked in the roadmap as Phase F). A read-o
   - Note 2026-11-21: the playlist panel's own tap targets were enlarged (36-44px) in the second pass, so that part is addressed. The transport row, dialog close and settings controls are not.
   - Note 2026-11-30: the header menu button now has an aria-label and a 40px target (on branch `9719e15`, not merged).
 - [ ] M4 Pointer scan uses current callbacks and separate direct and iframe clocks. Verify one five-second tap, one-second hold steps, cancellation and track changes on iPhone with both sources.
-- [ ] M5 MobileTimeline handles touchcancel with regression coverage. Verify touch-action and one seek per tap on real devices.
+- [ ] M5 MobileTimeline uses pointer capture, touch-none and pointercancel with simulated coverage. Verify touch-action and one seek per tap on real devices.
 - [ ] M6 "Start Listening" unmounts and rebuilds the preloaded YouTube player (different root element types in the two branches). `src/components/MobilePlayer.tsx`
 - [ ] M7 `/manifest.json` is the Chrome-extension manifest, not a web app manifest, so Android cannot install the PWA standalone. Needs a separate `site.webmanifest` plus 192 and 512 icons. `public/manifest.json`, `index.html`
 - [ ] M8 Startup now restores the saved theme. Verify the title screen on a cold mobile launch.
@@ -175,7 +175,7 @@ Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; C
 - [ ] F4 No page bounce or pull-to-refresh during playback (M2)
 - [ ] F5 Tap targets of 40px or more outside the playlist panel: transport row, dialog close, settings controls, clear-CSV X (M3). The playlist panel part is done (B8); the header menu button now has an aria-label and a 40px target (`9719e15`, not merged).
 - [ ] F6 Rewind / fast-forward on touch, including direct-audio mode (M4)
-- [ ] F7 Timeline touch seeking: `touch-action: none`, `touchcancel` (M5)
+- [ ] F7 Timeline touch seeking: `touch-action: none`, verify cancellation on device (M5)
 - [ ] F8 Keep the preloaded YouTube player across "Start Listening" (M6)
 - [ ] F9 Real web app manifest and 192 / 512 icons so Android can install the PWA (M7); pairs with D3
 - [ ] F10 Apply the saved theme on the title screen (M8)
