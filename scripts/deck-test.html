@@ -32,6 +32,33 @@ try {
   const { createElement } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const { DecksView } = await import('/src/components/decks/DecksView.tsx');
+  // Simulate a short phone scroll area with an inert embed, no provider traffic.
+  const { VideoViewport } = await import('/src/components/VideoViewport.tsx');
+  const phone = document.createElement('div');
+  phone.style.cssText = 'position:fixed;top:0;left:0;width:320px;height:90px;overflow:hidden';
+  document.body.append(phone);
+  const mobile = createRoot(phone);
+  const show = source => mobile.render(createElement(VideoViewport, { source },
+    createElement('div', { className: 'absolute inset-0', 'data-source': source })));
+  show('A');
+  await wait(() => phone.firstChild, 'Missing video viewport');
+  const settle = () => new Promise(resolve => setTimeout(resolve, 120));
+  await settle();
+  if (phone.querySelector('[data-source]')) throw Error('Offscreen startup');
+  phone.style.height = '220px';
+  await wait(() => phone.querySelector('[data-source="A"]'), 'Visible startup');
+  const embed = phone.querySelector('[data-source]');
+  if (embed.offsetHeight < 200 || embed.offsetWidth < 200) throw Error('Small embed');
+  phone.style.height = '90px';
+  await settle();
+  if (!embed.isConnected) throw Error('Scroll reset');
+  show('B');
+  await settle();
+  if (phone.querySelector('[data-source]')) throw Error('Offscreen replacement');
+  phone.style.height = '220px';
+  await wait(() => phone.querySelector('[data-source="B"]'), 'Visible replacement');
+  mobile.unmount();
+  phone.remove();
   // Tap both output channels just before the physical destination, independently per deck.
   const taps = new Map();
   const connect = AudioNode.prototype.connect;
