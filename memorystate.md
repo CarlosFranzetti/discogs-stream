@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-27
 
-- PR #72 shipped at 7677c9e with 338 tests. R4 checks the actual upload before fallback readiness or accepting PLAYING during loading. See release PR for verification. Live library clock and listening, sync, physical isolation and Safari remain open.
+- PR #73 shipped at e8ad0b1 with 341 tests. R4 re-pauses late library starts after Cancel, timeout, blocked playback or CUE release. See the release PR for CI and deployment IDs. Live playback, Mac, iPhone and cable checks remain open.
 
 - PR #31 shipped local decks at 656b765. Mixer follow-up adds per-file EQ and optional L master / R headphone cue. Check the latest release PR and live Vercel revision before resuming. Physical split output and audible checks remain open.
 
