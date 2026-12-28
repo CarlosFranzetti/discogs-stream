@@ -16,8 +16,8 @@ Historical mobile UX audit backlog (tracked in the roadmap as Phase F). A read-o
 - [ ] M3 Tap targets well under 40px: transport row (20-28px), header menu button (28px, no aria-label), dialog close (16px), settings pills and buttons, title-screen clear-CSV X (12px). `MobileTransportControls.tsx`, `MobilePlayer.tsx`, `ui/dialog.tsx`, `SettingsDialog.tsx`, `MobileTitleScreen.tsx`
   - Note 2026-11-21: the playlist panel's own tap targets were enlarged (36-44px) in the second pass, so that part is addressed. The transport row, dialog close and settings controls are not.
   - Note 2026-11-30: the header menu button now has an aria-label and a 40px target (on branch `9719e15`, not merged).
-- [ ] M4 Rewind/fast-forward broken on touch: double-fires (touchstart plus mousedown), hold does not scan (stale closure), and it is dead in direct-audio mode (goes through the iframe-only seek). `MobileTransportControls.tsx`, `MobilePlayer.tsx`
-- [ ] M5 Timeline touch seeking lacks `touch-action: none` and a `touchcancel` handler (listener can stick). `src/components/MobileTimeline.tsx`
+- [ ] M4 Pointer scan uses current callbacks and separate direct and iframe clocks. Verify one five-second tap, one-second hold steps, cancellation and track changes on iPhone with both sources.
+- [ ] M5 MobileTimeline handles touchcancel with regression coverage. Verify touch-action and one seek per tap on real devices.
 - [ ] M6 "Start Listening" unmounts and rebuilds the preloaded YouTube player (different root element types in the two branches). `src/components/MobilePlayer.tsx`
 - [ ] M7 `/manifest.json` is the Chrome-extension manifest, not a web app manifest, so Android cannot install the PWA standalone. Needs a separate `site.webmanifest` plus 192 and 512 icons. `public/manifest.json`, `index.html`
 - [ ] M8 Startup now restores the saved theme. Verify the title screen on a cold mobile launch.

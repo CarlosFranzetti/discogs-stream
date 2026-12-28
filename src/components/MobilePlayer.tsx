@@ -16,6 +16,7 @@ import { usePitch } from '@/hooks/usePitch';
 import { MobileAlbumCover } from './MobileAlbumCover';
 import { MobileTrackInfo } from './MobileTrackInfo';
 import { MobileTimeline } from './MobileTimeline';
+import { skipDirect } from './directSkip';
 import { MobileTransportControls } from './MobileTransportControls';
 import { MobilePlaylistSheet } from './MobilePlaylistSheet';
 import { DesktopWorkspace, type WorkspaceMode } from './desktop/DesktopWorkspace';
@@ -1969,6 +1970,8 @@ export function MobilePlayer() {
 
         {/* Transport controls */}
         <MobileTransportControls
+          trackId={currentTrack?.id}
+          direct={!!directAudioUrl}
           isPlaying={isPlaying}
           isLiked={currentTrack ? isTrackLiked(currentTrack.id) : false}
           isDisliked={currentTrack ? isTrackDisliked(currentTrack.id) : false}
@@ -1977,8 +1980,8 @@ export function MobilePlayer() {
           onTogglePlay={handleTogglePlay}
           onPrevious={skipPrev}
           onNext={skipNext}
-          onSkipBackward={skipBackward}
-          onSkipForward={skipForward}
+          onSkipBackward={directAudioUrl ? (seconds = 5) => skipDirect(directAudioRef.current, -seconds, setCurrentTime) : skipBackward}
+          onSkipForward={directAudioUrl ? (seconds = 5) => skipDirect(directAudioRef.current, seconds, setCurrentTime) : skipForward}
           onLike={handleLikeTrack}
           onDislike={handleDislikeTrack}
           onToggleShuffle={toggleShuffle}
