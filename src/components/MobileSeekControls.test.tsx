@@ -1,3 +1,4 @@
+import { skipDirect } from './directSkip';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, fireEvent, act } from '@testing-library/react';
 import { MobileTimeline } from './MobileTimeline';
@@ -62,6 +63,22 @@ describe('MobileTransportControls hold-to-scan', () => {
     onSkipBackward: vi.fn(), onSkipForward: vi.fn(), onLike: vi.fn(), onDislike: vi.fn(),
   });
 
+  it.each(['track', 'engine', 'blur', 'capture'] as const)('ends a scan on %s change', reason => {
+    const p = props();
+    const { getByLabelText, rerender } = render(<MobileTransportControls {...p} trackId="a" direct />);
+    const button = getByLabelText('Fast forward');
+    fireEvent.pointerDown(button);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(p.onSkipForward).toHaveBeenCalledWith(1);
+    if (reason === 'track') rerender(<MobileTransportControls {...p} trackId="b" direct />);
+    if (reason === 'engine') rerender(<MobileTransportControls {...p} trackId="a" direct={false} />);
+    if (reason === 'blur') window.dispatchEvent(new Event('blur'));
+    if (reason === 'capture') fireEvent.lostPointerCapture(button);
+    const count = p.onSkipForward.mock.calls.length;
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(p.onSkipForward).toHaveBeenCalledTimes(count);
+  });
+
   it('calls the latest skip prop on each tick and stops on release', () => {
     const p1 = props();
     const { getByLabelText, rerender } = render(<MobileTransportControls {...p1} />);
@@ -95,5 +112,25 @@ describe('MobileTransportControls hold-to-scan', () => {
     const m = p.onSkipBackward.mock.calls.length;
     act(() => { vi.advanceTimersByTime(1000); });
     expect(p.onSkipBackward.mock.calls.length).toBe(m);
+  });
+});
+
+describe('direct audio scan', () => {
+  it('reads each live position and bounds both directions to the media', () => {
+    let position = 7;
+    const player = { getCurrentTime: () => position, getDuration: () => 13,
+      seekTo: (time: number) => { position = time; } };
+    const setTime = vi.fn();
+    for (const delta of [5, 1, 1, -5, -10]) skipDirect(player, delta, setTime);
+    expect(setTime.mock.calls).toEqual([[12], [13], [13], [8], [0]]);
+  });
+
+  it('leaves the clock alone during handoff or missing metadata', () => {
+    const setTime = vi.fn();
+    const seekTo = vi.fn();
+    skipDirect(null, 5, setTime);
+    skipDirect({ getCurrentTime: () => 4, getDuration: () => NaN, seekTo }, 5, setTime);
+    expect(seekTo).not.toHaveBeenCalled();
+    expect(setTime).not.toHaveBeenCalled();
   });
 });

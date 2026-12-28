@@ -1,8 +1,10 @@
-import { memo, useRef, useCallback, useEffect, useState } from 'react';
+import { memo, useRef, useCallback, useLayoutEffect, useState } from 'react';
 import { Play, Pause, SkipBack, SkipForward, Rewind, FastForward, ThumbsUp, ThumbsDown, Shuffle, Volume2 } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 
 interface MobileTransportControlsProps {
+  trackId?: string;
+  direct?: boolean;
   isPlaying: boolean;
   isLiked: boolean;
   isDisliked: boolean;
@@ -20,6 +22,8 @@ interface MobileTransportControlsProps {
 }
 
 export const MobileTransportControls = memo(function MobileTransportControls({
+  trackId,
+  direct,
   isPlaying,
   isLiked,
   isDisliked,
@@ -54,7 +58,16 @@ export const MobileTransportControls = memo(function MobileTransportControls({
     setIsHoldingForward(false);
   }, []);
 
-  useEffect(() => stopHold, [stopHold]);
+  useLayoutEffect(() => {
+    const onVisibility = () => { if (document.hidden) stopHold(); };
+    window.addEventListener('blur', stopHold);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', stopHold);
+      document.removeEventListener('visibilitychange', onVisibility);
+      stopHold();
+    };
+  }, [stopHold, trackId, direct]);
 
   const startHold = useCallback((direction: 'back' | 'forward') => {
     stopHold();
@@ -95,6 +108,7 @@ export const MobileTransportControls = memo(function MobileTransportControls({
           onPointerUp={stopHold}
           onPointerLeave={stopHold}
           onPointerCancel={stopHold}
+          onLostPointerCapture={stopHold}
           className={`control-button touch-none w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all ${
             isHoldingRewind ? 'bg-primary/20 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
@@ -140,6 +154,7 @@ export const MobileTransportControls = memo(function MobileTransportControls({
           onPointerUp={stopHold}
           onPointerLeave={stopHold}
           onPointerCancel={stopHold}
+          onLostPointerCapture={stopHold}
           className={`control-button touch-none w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all ${
             isHoldingForward ? 'bg-primary/20 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
