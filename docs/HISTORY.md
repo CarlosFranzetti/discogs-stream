@@ -578,3 +578,15 @@ On ff0d232 the demo accepted Play before iframe initialization with no response.
 ### 2026-12-27 | R4 library upload identity
 
 Code review found that a missing CUED could enable transport after three seconds on the previous upload. Compare the [current YouTube URL](https://developers.google.com/youtube/iframe_api_reference#getVideoUrl) with the selected video ID. Pause a mismatched PLAYING event during loading. Offer manual Retry on an unverified timeout. A matching fallback still cannot confirm a staged replacement. Invalidate older fallback timers on re-cue. Simulations cover previous, malformed and unavailable readings and manual recovery. No URL is fetched, persisted or logged. Live listening remains open.
+
+### 2026-12-27 | R4 cancelled playback and R5 baseline
+
+A delayed PLAYING could undo cancellation after the seek guard expired. Reassert [pauseVideo](https://developers.google.com/youtube/iframe_api_reference#pauseVideo) until another deliberate Play or CUE preview. Simulate cancellation, release, timeout and blocked playback, including PAUSED before late PLAYING. Preserve CUE latch. No new permissions, data access, storage or playback retries.
+
+| Check | Evidence before this change |
+| --- | --- |
+| Release | [PR 73](https://github.com/CarlosFranzetti/discogs-stream/pull/73), preview 8dbb012, production e8ad0b1 (rollback target for this change). Both returned 200 with expected titles on /, /?demo, /library and /links. |
+| Chrome CI | Generated WAV files, two clocks, pitch and reset, mixer, filters, stereo, split levels and switching, interruption, short workspace and live-load checks passed. |
+| Library | Cloud Chrome observed eight rates on Planet Rock and Cancel returning to Play. Clock stayed at 0:00. Actual listening remains unverified. |
+| Hardware | Mac Safari and Chrome listening, physical L/R isolation, trackpad and iPhone keyboard and reorder checks outstanding. |
+| Security | Prior audit reported six moderate and seven high production advisories. Credentials and migration remain owner actions in memorystate.md. |

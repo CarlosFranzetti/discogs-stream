@@ -337,6 +337,48 @@ describe('useDeck', () => {
     expect(hook.result.current[0].status).toBe('playing');
   });
 
+  it.each(['cancel', 'release', 'timeout', 'blocked'] as const)(
+    're-pauses late PLAYING after %s until a fresh deck start',
+    async reason => {
+      vi.useFakeTimers();
+      try {
+        const { hook, p } = await setup();
+        const api = hook.result.current[1];
+        act(() => {
+          p.emit(5);
+          if (reason === 'release') {
+            api.cuePress();
+            p.emit(3);
+            api.cueRelease();
+          } else {
+            api.play();
+            if (reason === 'cancel') { p.emit(3); api.toggle(); }
+            if (reason === 'blocked') p.opts.events.onAutoplayBlocked({ target: p });
+          }
+          vi.advanceTimersByTime(5000);
+          p.emit(2);
+        });
+        p.pauseVideo.mockClear();
+        act(() => p.emit(1));
+        expect(p.pauseVideo).toHaveBeenCalledOnce();
+        expect(hook.result.current[0].status).toBe('paused');
+        expect(api.canLoad()).toBe(true);
+        act(() => {
+          if (reason === 'release') api.cuePress();
+          else api.play();
+          p.emit(1);
+        });
+        expect(p.playVideo).toHaveBeenCalledTimes(2);
+        expect(p.pauseVideo).toHaveBeenCalledOnce();
+        expect(hook.result.current[0].status).toBe('playing');
+        expect(api.canLoad()).toBe(false);
+        hook.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('blocks load and eject during a buffering CUE until release', async () => {
     const { hook, p } = await setup();
     const api = hook.result.current[1];

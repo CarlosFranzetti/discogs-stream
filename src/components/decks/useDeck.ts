@@ -135,6 +135,9 @@ export function useDeck(options: {
   const retriedIdRef = useRef<string | null>(null);
   /** True while a CUE hold is previewing from the cue point. */
   const previewRef = useRef(false);
+  // An iframe can deliver PLAYING after cancellation, even after PAUSED.
+  // Only a new deliberate start on this deck should release the stop.
+  const holdPauseRef = useRef(false);
   /** True while a paused deck is seeking, so the player's transient "playing" event is not shown. */
   const pausedSeekRef = useRef(false);
   const cueRef = useRef<(track: Track, token: number) => Promise<void>>(async () => {});
@@ -234,6 +237,10 @@ export function useDeck(options: {
   const onPlayerState = useCallback(
     (code: number) => {
       const current = stateRef.current.status;
+      if (code === 1 && holdPauseRef.current) {
+        readyPlayerRef.current?.pauseVideo?.();
+        return;
+      }
       if (current === 'empty' || current === 'resolving' || current === 'error') return;
       // A previous source can finish pausing while the new one loads.
       if (current === 'loading' && (code === 2 || code === 0)) return;
@@ -322,6 +329,7 @@ export function useDeck(options: {
           if (!player || event.target !== player || state.status === 'playing' ||
               !state.videoId || state.videoId !== cuedIdRef.current ||
               (!playRequestedRef.current && !previewRef.current)) return;
+          holdPauseRef.current = true;
           clearPlayRequest();
           previewRef.current = false;
           update({ error: 'Playback blocked. Press Play to retry.' });
@@ -500,6 +508,7 @@ export function useDeck(options: {
     const s = stateRef.current.status;
     if (!p || s === 'empty' || s === 'resolving' || s === 'loading' || s === 'error') return;
     clearNudge();
+    holdPauseRef.current = false;
     // Latch an already buffering preview without issuing another play command.
     if (previewRef.current && bufferingPreview.current) {
       previewRef.current = false;
@@ -518,6 +527,7 @@ export function useDeck(options: {
         update({ bufferingPlay: true, error: null });
         playRequestTimerRef.current = window.setTimeout(() => {
           if (!playRequestedRef.current || readyPlayerRef.current !== p) return;
+          holdPauseRef.current = true;
           clearPlayRequest();
           update({ error: 'No response. Press Play to retry.' });
           p.pauseVideo?.();
@@ -528,6 +538,7 @@ export function useDeck(options: {
   }, [clearPlayRequest, stopRequestTimer, update, clearNudge]);
 
   const pause = useCallback(() => {
+    holdPauseRef.current = true;
     clearNudge();
     previewRef.current = false;
     clearPlayRequest();
@@ -622,6 +633,7 @@ export function useDeck(options: {
     } else if (action === 'preview') {
       const p = readyPlayerRef.current;
       if (p && typeof p.playVideo === 'function') {
+        holdPauseRef.current = false;
         previewRef.current = true;
         pausedSeekRef.current = false;
         p.playVideo();
@@ -631,6 +643,7 @@ export function useDeck(options: {
 
   const cueRelease = useCallback(() => {
     if (!previewRef.current) return;
+    holdPauseRef.current = true;
     previewRef.current = false;
     bufferingPreview.current = false;
     clearNudge();
