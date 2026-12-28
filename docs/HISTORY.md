@@ -596,3 +596,9 @@ A delayed PLAYING could undo cancellation after the seek guard expired. Reassert
 [PR 74](https://github.com/CarlosFranzetti/discogs-stream/pull/74) preview d8bea80 and production a077298 passed CI and four routes. Production dpl_ELnQP6xWL4yKehJvx2cw9MUdHJxb is the rollback target. [Main CI](https://github.com/CarlosFranzetti/discogs-stream/actions/runs/52204923620) passed 345 tests. Keep the device matrix above open.
 
 Previously the crossfader or master was already muted when testing channel mutes. Check each stereo channel at half and zero with both WAV files running and the crossfader centered. Check master scaling, double-click resets and post-EQ right cue while both channel faders and master are zero. Compare analyser peaks before the output destination per [Web Audio GainNode](https://www.w3.org/TR/webaudio/#GainNode). Chrome runs muted on loopback. No external media, device access, credentials or product code changes.
+
+### 2026-12-28 | R5 workspace and playback
+
+[PR 75](https://github.com/CarlosFranzetti/discogs-stream/pull/75) preview 91536b0 and production 45b33d5 passed four route checks. Rollback target 45b33d5, deployment dpl_FYBsiWTuSjang4Xfvgsa5YVWbEzY. [Main CI](https://github.com/CarlosFranzetti/discogs-stream/actions/runs/52228136159) passed 345 tests and measured 2 ms to the playing event in muted Chrome, excluding hardware latency.
+
+Expand three sampled controls to 29 in a 1024 by 460 CSS pixel workspace. Check bounds and [center hit targets](https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint) after scrolling. Simulate hiding and restoring the mounted view during held CUE and latched playback, checking both generated WAV clocks. No network, permission or application changes. Physical input, audible isolation, mobile hardware and live library playback remain unverified.

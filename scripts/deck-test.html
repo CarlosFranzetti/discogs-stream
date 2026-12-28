@@ -141,11 +141,20 @@ try {
   let library;
   let requests = 0;
   const missing = { id: 'missing', title: 'Unavailable', youtubeId: '' };
-  createRoot(document.querySelector('#root')).render(createElement(DecksView, {
+  const host = document.querySelector('#root');
+  const root = createRoot(host);
+  const renderDecks = active => root.render(createElement(DecksView, {
+    active,
     library: [missing],
     resolveVideoId: async () => { requests++; return null; },
     renderLibrary: api => { library = api; return null; },
   }));
+  renderDecks(true);
+  const showDecks = async active => {
+    host.style.display = active ? '' : 'none';
+    renderDecks(active);
+    await wait(() => byLabel('Deck A position').tabIndex === (active ? 0 : -1), 'Workspace activation');
+  };
   await wait(() => byLabel('Choose audio for deck B'), 'Deck UI missing');
   if (byLabel('Deck A position').tabIndex !== -1) throw Error('Empty timeline focus');
   for (const id of ['A', 'B']) {
@@ -412,6 +421,13 @@ try {
   await wait(() => a.paused && !a.seeking && Math.abs(a.currentTime - pos) < 0.01 && !b.paused,
     'Completed preview did not return to cue');
   release();
+  press();
+  await wait(() => !a.paused && a.currentTime > pos + 0.05, 'Cue before workspace hide');
+  await showDecks(false);
+  await wait(() => a.paused && !a.seeking && Math.abs(a.currentTime - pos) < 0.01 && !b.paused,
+    'Hidden workspace kept preview or cut B');
+  release();
+  await showDecks(true);
   let replayMs;
   a.addEventListener('playing', () => { replayMs = Math.round(performance.now() - startReplay); }, { once: true });
   const startReplay = performance.now();
@@ -422,6 +438,14 @@ try {
   release();
   window.dispatchEvent(new Event('blur'));
   await wait(() => !a.paused && a.currentTime > pos + 0.1 && !b.paused, 'Latched cue');
+  const clocks = [a.currentTime, b.currentTime];
+  await showDecks(false);
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', bubbles: true }));
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP', bubbles: true }));
+  await wait(() => a.currentTime > clocks[0] + 0.1 && b.currentTime > clocks[1] + 0.1,
+    'Hidden deck shortcuts interrupted the mix');
+  await showDecks(true);
+  if (a.paused || b.paused) throw Error('Restoring workspace stopped playback');
   byLabel('Eject deck A').click();
   if (a.paused || !a.hasAttribute('src')) throw Error('Live eject');
   byLabel('Pause deck A').click();
@@ -450,12 +474,22 @@ try {
   if (a.src !== oldUrl || Math.abs(a.currentTime - oldPosition) > 0.01 ||
       a.playbackRate !== 0.97 || b.paused) throw Error('Failed replacement disrupted playback');
   const viewport = document.querySelector('#root').firstElementChild;
-  for (const label of ['Deck A cue', 'Headphone volume', 'Deck B pitch']) {
+  const controls = ['Headphone volume', 'Master volume', 'Crossfader, A to B', 'Play deck A', 'Pause deck B'];
+  for (const id of ['A', 'B']) {
+    controls.push('Deck ' + id + ' cue', 'Deck ' + id + ' position', 'Deck ' + id + ' pitch',
+      'Reset deck ' + id + ' pitch', 'Monitor deck ' + id, 'Reset channel ' + id + ' EQ',
+      'Nudge deck ' + id + ' back', 'Nudge deck ' + id + ' forward',
+      ...['High', 'Mid', 'Low', 'volume'].map(band => 'Channel ' + id + ' ' + band));
+  }
+  for (const label of controls) {
     const control = byLabel(label);
+    if (!control || control.disabled) throw Error('Unavailable ' + label);
     control.scrollIntoView({block: 'nearest', behavior: 'instant'});
     const box = control.getBoundingClientRect();
     const bounds = viewport.getBoundingClientRect();
-    if (!box.width || box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1 ||
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!hit || !control.contains(hit)) throw Error('Obscured ' + label);
+    if (!box.width || !box.height || box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1 ||
         box.left < bounds.left - 1 || box.right > bounds.right + 1) throw Error('Clipped ' + label);
   }
   byLabel('Eject deck A').click();
