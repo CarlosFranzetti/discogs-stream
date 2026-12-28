@@ -13,7 +13,7 @@ Historical mobile UX audit backlog (tracked in the roadmap as Phase F). A read-o
 ### MEDIUM
 - [x] M1 (fixed 2026-11-21) Title screen is `h-screen overflow-hidden` with no scroll child; rows fall below the fold on small phones. `src/components/MobileTitleScreen.tsx`
 - [ ] M2 Vertical overscroll containment added in R2. Check playlist scrolling and pull-to-refresh on a real phone.
-- [ ] M3 Tap targets well under 40px: transport row (20-28px), header menu button (28px, no aria-label), dialog close (16px), settings pills and buttons, title-screen clear-CSV X (12px). `MobileTransportControls.tsx`, `MobilePlayer.tsx`, `ui/dialog.tsx`, `SettingsDialog.tsx`, `MobileTitleScreen.tsx`
+- [ ] M3 Check physical touch on enlarged transport buttons and volume. Header menu has a label and 40px target. Review dialog close, settings controls and title-screen CSV clear buttons.
   - Note 2026-11-21: the playlist panel's own tap targets were enlarged (36-44px) in the second pass, so that part is addressed. The transport row, dialog close and settings controls are not.
   - Note 2026-11-30: the header menu button now has an aria-label and a 40px target (on branch `9719e15`, not merged).
 - [ ] M4 Pointer scan uses current callbacks and separate direct and iframe clocks. Verify one five-second tap, one-second hold steps, cancellation and track changes on iPhone with both sources.
@@ -173,7 +173,7 @@ Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; C
 - [ ] F2 Settings dialog scrolls and can always be closed (H1)
 - [ ] F3 Player fits small phones and landscape: `h-dvh`, scrolling `main` (H2)
 - [ ] F4 No page bounce or pull-to-refresh during playback (M2)
-- [ ] F5 Tap targets of 40px or more outside the playlist panel: transport row, dialog close, settings controls, clear-CSV X (M3). The playlist panel part is done (B8); the header menu button now has an aria-label and a 40px target (`9719e15`, not merged).
+- [ ] F5 Verify 40px targets outside the playlist panel (M3). Check settings, close and CSV clear next.
 - [ ] F6 Rewind / fast-forward on touch, including direct-audio mode (M4)
 - [ ] F7 Timeline touch seeking: `touch-action: none`, verify cancellation on device (M5)
 - [ ] F8 Verify one visible player on Start Listening (M6).
