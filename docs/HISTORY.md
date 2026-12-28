@@ -608,3 +608,9 @@ Expand three sampled controls to 29 in a 1024 by 460 CSS pixel workspace. Check 
 [PR 76](https://github.com/CarlosFranzetti/discogs-stream/pull/76) preview ba41802 and production 2d48b98 passed four routes. Rollback 2d48b98, dpl_8H9qpMgtkhydqcXCsnSs7SuEH3x1. [Main CI](https://github.com/CarlosFranzetti/discogs-stream/actions/runs/52252260105) passed 345 tests and generated WAV playback in muted Chrome.
 
 M4 reproduction from source: hold Fast forward during direct playback. The old handler read the iframe position. Route relative steps to the [active media clock](https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime) within finite duration. Stop scanning on source changes, blur, hidden document or [capture loss](https://www.w3.org/TR/pointerevents3/#the-lostpointercapture-event). Test with simulated events and a fake clock. No source discovery, network requests, permissions or storage changes. Actual direct streaming and iPhone touch remain open.
+
+### 2026-12-28 | R5 mobile seek review
+
+[PR #77](https://github.com/CarlosFranzetti/discogs-stream/pull/77) passed 351 tests and muted Chrome checks. Preview 766a478 and production 3c219fa served all four smoke routes.
+
+M5 removes separate mouse and touch handlers because browsers can send [compatibility mouse events](https://www.w3.org/TR/pointerevents3/#compatibility-mapping-with-mouse-events) after touch release. Limit touch-none to the waveform. Capture one primary pointer and commit only on matching release. Simulate cancellation, capture loss, blur, track replacement and unmount. No new network, storage or provider access. Confirm tap count and scrolling outside the waveform on iPhone. Release results belong in the PR.

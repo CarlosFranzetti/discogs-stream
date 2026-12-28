@@ -74,16 +74,22 @@ export function MobileTimeline({ currentTime, duration, onSeek, trackId }: Mobil
   const uid = useId();
   const isDragging = dragFraction !== null;
 
-  const onSeekRef = useRef(onSeek);
-  const durationRef = useRef(duration);
-  onSeekRef.current = onSeek;
-  durationRef.current = Number.isFinite(duration) ? duration : 0;
-  const endDragRef = useRef<(() => void) | null>(null);
+  const activePointer = useRef<number | null>(null);
+  const cancelDrag = () => {
+    activePointer.current = null;
+    setDragFraction(null);
+  };
 
-  // Drop any drag listeners if the component goes away mid-drag.
-  useEffect(() => () => { endDragRef.current?.(); }, []);
-  // A drag started on one track is abandoned when another track takes over.
-  useEffect(() => { endDragRef.current?.(); }, [trackId]);
+  useEffect(() => {
+    cancelDrag();
+    const onVisibility = () => { if (document.hidden) cancelDrag(); };
+    window.addEventListener('blur', cancelDrag);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', cancelDrag);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [trackId]);
 
   // Either value can be missing for a moment while a video loads; the bar
   // then shows zero rather than passing NaN into the SVG.
@@ -111,59 +117,17 @@ export function MobileTimeline({ currentTime, duration, onSeek, trackId }: Mobil
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
   };
 
-  /** Runs a drag with the given listeners; `commit` seeks, abandoning does not. */
-  const beginDrag = (
-    startX: number,
-    attach: (move: (x: number) => void, finish: (commit: boolean) => void) => () => void,
-  ) => {
-    endDragRef.current?.();
-    let last = fractionAt(startX);
-    setDragFraction(last);
-    let detach: (() => void) | null = null;
-    const end = () => {
-      detach?.();
-      detach = null;
-      endDragRef.current = null;
-      setDragFraction(null);
-    };
-    detach = attach(
-      (x) => { last = fractionAt(x); setDragFraction(last); },
-      (commit) => {
-        end();
-        const d = durationRef.current;
-        if (commit && d > 0) onSeekRef.current(last * d);
-      },
-    );
-    endDragRef.current = end;
+  // Only pointer events own the gesture. A compatibility mouse click after
+  // touch release must never seek a second time.
+  const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || event.button !== 0 || activePointer.current !== null || !safeDuration) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    activePointer.current = event.pointerId;
+    setDragFraction(fractionAt(event.clientX));
   };
 
-  const handleMouseDown = (e: React.MouseEvent) => {
-    beginDrag(e.clientX, (move, finish) => {
-      const onMove = (ev: MouseEvent) => move(ev.clientX);
-      const onUp = () => finish(true);
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
-      return () => {
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-      };
-    });
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    beginDrag(e.touches[0].clientX, (move, finish) => {
-      const onMove = (ev: TouchEvent) => { if (ev.touches[0]) move(ev.touches[0].clientX); };
-      const onEnd = () => finish(true);
-      const onCancel = () => finish(false);
-      document.addEventListener('touchmove', onMove);
-      document.addEventListener('touchend', onEnd);
-      document.addEventListener('touchcancel', onCancel);
-      return () => {
-        document.removeEventListener('touchmove', onMove);
-        document.removeEventListener('touchend', onEnd);
-        document.removeEventListener('touchcancel', onCancel);
-      };
-    });
+  const abortPointer = (event: React.PointerEvent) => {
+    if (activePointer.current === event.pointerId) cancelDrag();
   };
 
   // Sanitize uid for use in SVG id attributes
@@ -176,9 +140,18 @@ export function MobileTimeline({ currentTime, duration, onSeek, trackId }: Mobil
       {/* Smooth SVG waveform (seekable) */}
       <div
         ref={trackRef}
-        className="relative h-[26px] cursor-pointer group"
-        onMouseDown={handleMouseDown}
-        onTouchStart={handleTouchStart}
+        className="relative h-[26px] cursor-pointer group touch-none"
+        onPointerDown={startDrag}
+        onPointerMove={event => {
+          if (activePointer.current === event.pointerId) setDragFraction(fractionAt(event.clientX));
+        }}
+        onPointerUp={event => {
+          if (activePointer.current !== event.pointerId) return;
+          cancelDrag();
+          if (safeDuration) onSeek(fractionAt(event.clientX) * safeDuration);
+        }}
+        onPointerCancel={abortPointer}
+        onLostPointerCapture={abortPointer}
       >
         <svg
           className="absolute inset-0 w-full h-full"
