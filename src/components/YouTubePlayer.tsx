@@ -1,3 +1,4 @@
+import { VideoVisibility, canStartVideo, reconcileVideoPlay, requestVideoPlay, setVideoVisibility } from '@/lib/videoVisibility';
 import React, { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { loadYouTubeApi } from '@/lib/youtubeApi';
 
@@ -22,6 +23,13 @@ export function YouTubePlayer({
   onError,
   onReady,
 }: YouTubePlayerProps) {
+  const visible = React.useContext(VideoVisibility);
+  const visibilityRef = useRef(visible);
+  React.useLayoutEffect(() => {
+    visibilityRef.current = visible;
+    if (playerRef.current) setVideoVisibility(playerRef.current, visible);
+  }, [visible, playerRef]);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const [currentVideoId, setCurrentVideoId] = useState(videoId);
   const [ready, setReady] = useState(false);
@@ -81,13 +89,14 @@ export function YouTubePlayer({
             }
             callbacksRef.current.onReady();
             const wanted = latestIdRef.current;
-            if (wanted && wanted !== loadedIdRef.current && typeof target.loadVideoById === 'function') {
+            if (wanted && wanted !== loadedIdRef.current && canStartVideo(target) && typeof target.loadVideoById === 'function') {
               loadedIdRef.current = wanted;
-              target.loadVideoById(wanted);
+              if (!isPlayingRef.current && typeof target.cueVideoById === 'function') target.cueVideoById(wanted);
+              else target.loadVideoById(wanted);
               setCurrentVideoId(wanted);
             }
             if (isPlayingRef.current && wanted && typeof target.playVideo === 'function') {
-              target.playVideo();
+              requestVideoPlay(target);
             }
             setReady(true);
           },
@@ -98,6 +107,7 @@ export function YouTubePlayer({
 
       if (initialId) playerOptions.videoId = initialId;
       myPlayer = new window.YT.Player(containerRef.current, playerOptions);
+      setVideoVisibility(myPlayer, visibilityRef.current);
       playerRef.current = myPlayer;
       return true;
     };
@@ -151,21 +161,26 @@ export function YouTubePlayer({
       return;
     }
     if (videoId === loadedIdRef.current) return;
-    if (typeof player.loadVideoById !== 'function') return;
+    if (!canStartVideo(player) || typeof player.loadVideoById !== 'function') return;
     loadedIdRef.current = videoId;
-    player.loadVideoById(videoId);
+    if (!isPlayingRef.current && typeof player.cueVideoById === 'function') player.cueVideoById(videoId);
+    else player.loadVideoById(videoId);
     setCurrentVideoId(videoId);
-    if (isPlayingRef.current && typeof player.playVideo === 'function') player.playVideo();
-  }, [videoId, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (isPlayingRef.current) requestVideoPlay(player);
+  }, [videoId, ready, visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!playerRef.current) return;
     if (isPlaying && typeof playerRef.current.playVideo === 'function') {
-      playerRef.current.playVideo();
+      requestVideoPlay(playerRef.current);
     } else if (!isPlaying && typeof playerRef.current.pauseVideo === 'function') {
       playerRef.current.pauseVideo();
     }
   }, [isPlaying]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (playerRef.current) reconcileVideoPlay(playerRef.current, isPlaying && !!videoId);
+  }, [isPlaying, visible, videoId, playerRef]);
 
   const pipClass = showVideo ? 'absolute inset-0 z-10' : 'absolute opacity-0 pointer-events-none';
   const pipStyle = showVideo ? {} : { width: '320px', height: '180px', overflow: 'hidden', bottom: '-200px', right: 0 };

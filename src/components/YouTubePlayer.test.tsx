@@ -1,3 +1,4 @@
+import { VideoVisibility, requestVideoPlay } from '@/lib/videoVisibility';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act } from '@testing-library/react';
 import { YouTubePlayer } from './YouTubePlayer';
@@ -73,6 +74,41 @@ describe('YouTubePlayer', () => {
   afterEach(() => {
     vi.useRealTimers();
     delete (window as unknown as { YT?: unknown }).YT;
+  });
+
+  it.each([true, false])('defers hidden starts and honors playing=%s on return', async playing => {
+    const props = baseProps();
+    const view = (visible: boolean, play: boolean) => (
+      <VideoVisibility.Provider value={visible}>
+        <YouTubePlayer {...props} videoId="a" isPlaying={play} />
+      </VideoVisibility.Provider>
+    );
+    const { rerender } = render(view(true, false));
+    await flush();
+    rerender(view(false, true));
+    act(() => players[0].becomeReady());
+    requestVideoPlay(props.playerRef.current);
+    expect(players[0].plays).toBe(0);
+    rerender(view(false, playing));
+    rerender(view(true, playing));
+    expect(players[0].plays).toBe(playing ? 1 : 0);
+    rerender(view(false, playing));
+    rerender(view(true, playing));
+    expect(players[0].plays).toBe(playing ? 1 : 0);
+    expect(players).toHaveLength(1);
+  });
+
+  it('cues a changed selection without autoplay while paused', async () => {
+    const props = { ...baseProps(), isPlaying: false };
+    const { rerender } = render(<YouTubePlayer {...props} videoId="a" />);
+    await flush();
+    const cue = vi.fn();
+    players[0].cueVideoById = cue;
+    act(() => players[0].becomeReady());
+    rerender(<YouTubePlayer {...props} videoId="b" />);
+    expect(cue).toHaveBeenCalledWith('b');
+    expect(players[0].loads).toEqual([]);
+    expect(players[0].plays).toBe(0);
   });
 
   it('calls the handlers of the latest render, not the ones from mount', async () => {

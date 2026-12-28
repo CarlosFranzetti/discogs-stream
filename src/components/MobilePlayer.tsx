@@ -1,3 +1,4 @@
+import { canStartVideo, requestVideoPlay } from '@/lib/videoVisibility';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePlayer, type ContextStart } from '@/hooks/usePlayer';
@@ -950,7 +951,7 @@ export function MobilePlayer() {
           window.clearInterval(intervalId);
           return;
         }
-        if (typeof yt.playVideo === 'function') yt.playVideo();
+        requestVideoPlay(yt);
       }
       if (attempts >= 10) window.clearInterval(intervalId);
     }, 300);
@@ -1401,6 +1402,10 @@ export function MobilePlayer() {
         // marking the track as dead.
         const yt = playerRef.current;
         if (!reloadedAfterErrorRef.current.has(trackId) && videoId && yt && typeof yt.loadVideoById === 'function') {
+          if (!canStartVideo(yt)) {
+            setIsPlaying(false);
+            return;
+          }
           reloadedAfterErrorRef.current.add(trackId);
           const at = typeof yt.getCurrentTime === 'function' ? yt.getCurrentTime() : 0;
           yt.loadVideoById(videoId);
@@ -1467,7 +1472,7 @@ export function MobilePlayer() {
       applyTrackPatch(trackId, { workingStatus: 'non_working' });
       if (stillCurrent()) autoSkip('dead', trackId);
     },
-    [searchForVideoDetailed, autoSkip, applyTrackPatch, playerRef]
+    [searchForVideoDetailed, autoSkip, applyTrackPatch, playerRef, setIsPlaying]
   );
 
   // Bad-link repair: a "track" that reports a sub-30s duration against a

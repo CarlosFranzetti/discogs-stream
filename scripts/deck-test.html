@@ -38,8 +38,20 @@ try {
   phone.style.cssText = 'position:fixed;top:0;left:0;width:320px;height:90px;overflow:hidden';
   document.body.append(phone);
   const mobile = createRoot(phone);
+  const { VideoVisibility, setVideoVisibility, requestVideoPlay, reconcileVideoPlay } = await import('/src/lib/videoVisibility.ts');
+  const { useContext, useLayoutEffect } = await import('react');
+  let starts = 0;
+  const simulated = { playVideo() { starts++; } };
+  function Probe({ source }) {
+    const visible = useContext(VideoVisibility);
+    useLayoutEffect(() => {
+      setVideoVisibility(simulated, visible);
+      reconcileVideoPlay(simulated, true);
+    }, [visible]);
+    return createElement('div', { className: 'absolute inset-0', 'data-source': source });
+  }
   const show = source => mobile.render(createElement(VideoViewport, { source },
-    createElement('div', { className: 'absolute inset-0', 'data-source': source })));
+    createElement(Probe, { source })));
   show('A');
   await wait(() => phone.firstChild, 'Missing video viewport');
   const settle = () => new Promise(resolve => setTimeout(resolve, 120));
@@ -52,6 +64,13 @@ try {
   phone.style.height = '90px';
   await settle();
   if (!embed.isConnected) throw Error('Scroll reset');
+  requestVideoPlay(simulated);
+  if (starts) throw Error('Clipped resume');
+  phone.style.height = '220px';
+  await wait(() => starts === 1, 'Missing visible resume');
+  phone.style.height = '90px';
+  await settle();
+  if (!embed.isConnected || starts !== 1) throw Error('Unexpected restart');
   show('B');
   await settle();
   if (phone.querySelector('[data-source]')) throw Error('Offscreen replacement');

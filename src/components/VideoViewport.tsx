@@ -1,3 +1,4 @@
+import { VideoVisibility } from '@/lib/videoVisibility';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 // Admit a new embed only when over half the viewport is visible. Keep the
@@ -31,7 +32,9 @@ export function VideoViewport({ source, children }: { source: string; children: 
 
   return (
     <div ref={box} className="relative mx-auto mb-7 w-full min-w-[200px] h-[200px] shrink-0">
-      {visible || admitted === source ? children : null}
+      <VideoVisibility.Provider value={visible}>
+        {visible || admitted === source ? children : null}
+      </VideoVisibility.Provider>
     </div>
   );
 }
