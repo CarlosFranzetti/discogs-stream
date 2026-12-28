@@ -7,6 +7,7 @@ import { useYouTubeSearch } from '@/hooks/useYouTubeSearch';
 import { useAuth } from '@/hooks/useAuth';
 import { useTrackPreferences } from '@/hooks/useTrackPreferences';
 import { useCSVCollection } from '@/hooks/useCSVCollection';
+import { VideoViewport } from './VideoViewport';
 import { YouTubePlayer } from './YouTubePlayer';
 import { DirectAudioPlayer, DirectAudioPlayerRef } from './DirectAudioPlayer';
 import { PitchSlider } from './panel/PitchSlider';
@@ -1534,7 +1535,7 @@ export function MobilePlayer() {
   }, [activeSources, discogsTracks]);
 
   const handleStartListening = useCallback(() => {
-    // If audio is already preloaded for a different track, sync to what's actually playing
+    // Align the playlist with the resolved video before mounting the player
     if (currentVideoId) {
       const playingIdx = playlist.findIndex(t => t.youtubeId === currentVideoId);
       if (playingIdx !== -1 && playingIdx !== currentIndex) {
@@ -1763,19 +1764,6 @@ export function MobilePlayer() {
   if (!hasUserInteracted) {
     return (
       <>
-        {/* Hidden YouTube player for preload */}
-        <div className="fixed opacity-0 pointer-events-none" style={{ width: '320px', height: '180px', bottom: '-300px', right: 0 }}>
-          <YouTubePlayer
-            videoId={currentVideoId || currentTrack?.youtubeId || ''}
-            searchQuery={!currentVideoId && !currentTrack?.youtubeId && currentTrack ? `${currentTrack.artist} ${currentTrack.title}` : undefined}
-            isPlaying={false}
-            showVideo={false}
-            playerRef={playerRef}
-            onStateChange={handlePlayerStateChange}
-            onError={handlePlayerError}
-            onReady={() => { audioController.attachYTPlayer(playerRef.current); }}
-          />
-        </div>
         <MobileTitleScreen
           isDiscogsAuthenticated={isAuthenticated}
           isDiscogsAuthenticating={isAuthenticating}
@@ -1808,6 +1796,7 @@ export function MobilePlayer() {
     );
   }
 
+  const embedId = currentVideoId || currentTrack?.youtubeId || '';
   // Main player view
   return (
     <div
@@ -1918,20 +1907,38 @@ export function MobilePlayer() {
 
       {/* Main content */}
       <main className="flex-1 flex flex-col px-3 sm:px-4 pt-8 pb-2 overflow-y-auto overscroll-contain min-h-0">
-        {/* Album cover — width-only clamp + aspect-ratio:1 so Safari always derives
-             height from width in a single layout pass, preventing oval distortion.
-             data-vinyl-container activates the Safari max-size guard in index.css  */}
-        <div
-          data-vinyl-container
-          className="relative mx-auto mb-7 shrink-0"
-          style={{ width: 'clamp(212px, 33svh, 295px)', aspectRatio: '1 / 1' }}
-        >
-          <MobileAlbumCover
-            track={currentTrack}
-            isPlaying={isPlaying}
-            onClick={handleTogglePlay}
-          />
-        </div>
+        {!directAudioUrl && embedId ? (
+          <VideoViewport source={embedId}>
+            <YouTubePlayer
+              videoId={embedId}
+              isPlaying={isPlaying}
+              showVideo
+              playerRef={playerRef}
+              onStateChange={handlePlayerStateChange}
+              onError={handlePlayerError}
+              onReady={() => {
+                audioController.attachYTPlayer(playerRef.current);
+                // direct→iframe failover: resume where the audio stream died
+                if (iframeResumeAtRef.current > 1 && typeof playerRef.current?.seekTo === 'function') {
+                  playerRef.current.seekTo(iframeResumeAtRef.current, true);
+                  iframeResumeAtRef.current = 0;
+                }
+              }}
+            />
+          </VideoViewport>
+        ) : (
+          <div
+            data-vinyl-container
+            className="relative mx-auto mb-7 shrink-0"
+            style={{ width: 'clamp(212px, 33svh, 295px)', aspectRatio: '1 / 1' }}
+          >
+            <MobileAlbumCover
+              track={currentTrack}
+              isPlaying={isPlaying}
+              onClick={handleTogglePlay}
+            />
+          </div>
+        )}
 
         {/* Track info */}
         <MobileTrackInfo track={currentTrack} />
@@ -2018,10 +2025,7 @@ export function MobilePlayer() {
 
       </main>
 
-      {/* Hidden audio engine — the iframe plays immediately so there is never
-          a silent gap; the direct <audio> stream (Phase A1) takes over at the
-          elapsed position once its probe resolves. Mutually exclusive mounts. */}
-      {directAudioUrl ? (
+      {directAudioUrl && (
         <DirectAudioPlayer
           ref={directAudioRef}
           audioUrl={directAudioUrl}
@@ -2032,28 +2036,7 @@ export function MobilePlayer() {
           onTimeUpdate={handleDirectTimeUpdate}
           onAudioElement={handleAudioElement}
         />
-      ) : (
-        <div className="fixed opacity-0 pointer-events-none" style={{ width: '320px', height: '180px', bottom: '-300px', right: 0 }}>
-          <YouTubePlayer
-            videoId={currentVideoId || currentTrack?.youtubeId || ''}
-            searchQuery={!currentVideoId && !currentTrack?.youtubeId && currentTrack ? `${currentTrack.artist} ${currentTrack.title}` : undefined}
-            isPlaying={isPlaying}
-            showVideo={false}
-            playerRef={playerRef}
-            onStateChange={handlePlayerStateChange}
-            onError={handlePlayerError}
-            onReady={() => {
-              audioController.attachYTPlayer(playerRef.current);
-              // direct→iframe failover: resume where the audio stream died
-              if (iframeResumeAtRef.current > 1 && typeof playerRef.current?.seekTo === 'function') {
-                playerRef.current.seekTo(iframeResumeAtRef.current, true);
-                iframeResumeAtRef.current = 0;
-              }
-            }}
-          />
-        </div>
       )}
-
       {/* Playlist sheet — the phone's panel. Desktop docks the same panel
           in the workspace instead. */}
       {!isDesktop && (

@@ -614,3 +614,9 @@ M4 reproduction from source: hold Fast forward during direct playback. The old h
 [PR #77](https://github.com/CarlosFranzetti/discogs-stream/pull/77) passed 351 tests and muted Chrome checks. Preview 766a478 and production 3c219fa served all four smoke routes.
 
 M5 removes separate mouse and touch handlers because browsers can send [compatibility mouse events](https://www.w3.org/TR/pointerevents3/#compatibility-mapping-with-mouse-events) after touch release. Limit touch-none to the waveform. Capture one primary pointer and commit only on matching release. Simulate cancellation, capture loss, blur, track replacement and unmount. No new network, storage or provider access. Confirm tap count and scrolling outside the waveform on iPhone. Release results belong in the PR.
+
+### 2026-12-28 | M6 single-player startup
+
+[PR #78](https://github.com/CarlosFranzetti/discogs-stream/pull/78) passed 355 tests and muted Chrome. Preview 8f6efb4 and production e36b897 served all four routes.
+
+Remove the hidden title preload. Use the artwork space for a linked video, preserving vinyl for unresolved and direct sources. Follow [YouTube size and visibility guidance](https://developers.google.com/youtube/terms/required-minimum-functionality) with a 200px minimum on both axes and a 51% visibility threshold for new embeds. Preserve the same player across scrolling. No new provider, storage, data permissions or credentials. Chrome fixture uses an inert child in a clipped container. It cannot prove live startup, modal occlusion, replay after pause, direct handoff or physical device behavior. Check those separately. See release PR for results.
