@@ -214,6 +214,32 @@ try {
     byLabel('Reset channel ' + id + ' EQ').click();
     await wait(() => ['High', 'Mid', 'Low'].every(band => byLabel('Channel ' + id + ' ' + band).value === '0'), 'Flat ' + id);
   }
+  // Measure both sides of each stereo path with the crossfader centered.
+  const doubleClick = label => byLabel(label).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  const stereoLevels = async (gainA, gainB, message) => {
+    const meters = [al, ar, bl, br];
+    const expected = [gainA, gainA, gainB, gainB];
+    await wait(() => meters.every((meter, i) => {
+      const peak = meter();
+      return expected[i] === 0 ? peak < 0.0001 : Math.abs(peak / baseline[i] - expected[i]) < 0.06;
+    }), message);
+    if (a.paused || b.paused) throw Error(message + ' interrupted playback');
+  };
+  await wait(() => [al, ar, bl, br].every(meter => meter() > 0.05), 'Stereo baseline');
+  const baseline = [al(), ar(), bl(), br()];
+  for (const id of ['A', 'B']) {
+    const label = 'Channel ' + id + ' volume';
+    for (const gain of [0.5, 0]) {
+      slider(label, gain);
+      await stereoLevels(id === 'A' ? gain : 1, id === 'B' ? gain : 1, label + ' at ' + gain);
+    }
+    doubleClick(label);
+    await stereoLevels(1, 1, label + ' reset');
+  }
+  slider('Master volume', 0.5);
+  await stereoLevels(0.5, 0.5, 'Half master');
+  doubleClick('Master volume');
+  await stereoLevels(1, 1, 'Master reset');
   slider('Channel A Low', -12);
   await wait(() => al() < 0.036 && al() > 0.01 && bl() > 0.04, 'Independent bass attenuation');
   byLabel('Reset channel A EQ').click();
@@ -237,6 +263,12 @@ try {
   slider('Channel A volume', 0);
   slider('Headphone volume', 0.25);
   await wait(() => ar() > 0.019 && ar() < 0.028 && br() < 0.0001, 'Quarter-level pre-fader A cue');
+  // A stays on the right after EQ, with its fader and the master muted.
+  const isolatedA = () => al() < 0.0001 && bl() < 0.0001 && br() < 0.0001;
+  slider('Channel A Low', -12);
+  await wait(() => isolatedA() && ar() > 0.003 && ar() < 0.016, 'Post-EQ headphone cue');
+  doubleClick('Channel A Low');
+  await wait(() => isolatedA() && ar() > 0.019 && ar() < 0.028, 'Single band cue reset');
   // Simulate a destination reconfigured after loading, with A selected for cue.
   await contextA.suspend();
   await wait(() => interrupted() && a.paused, 'Cue output suspension');

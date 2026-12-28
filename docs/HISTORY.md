@@ -590,3 +590,9 @@ A delayed PLAYING could undo cancellation after the seek guard expired. Reassert
 | Library | Cloud Chrome observed eight rates on Planet Rock and Cancel returning to Play. Clock stayed at 0:00. Actual listening remains unverified. |
 | Hardware | Mac Safari and Chrome listening, physical L/R isolation, trackpad and iPhone keyboard and reorder checks outstanding. |
 | Security | Prior audit reported six moderate and seven high production advisories. Credentials and migration remain owner actions in memorystate.md. |
+
+### 2026-12-27 | R5 mixer verification
+
+[PR 74](https://github.com/CarlosFranzetti/discogs-stream/pull/74) preview d8bea80 and production a077298 passed CI and four routes. Production dpl_ELnQP6xWL4yKehJvx2cw9MUdHJxb is the rollback target. [Main CI](https://github.com/CarlosFranzetti/discogs-stream/actions/runs/52204923620) passed 345 tests. Keep the device matrix above open.
+
+Previously the crossfader or master was already muted when testing channel mutes. Check each stereo channel at half and zero with both WAV files running and the crossfader centered. Check master scaling, double-click resets and post-EQ right cue while both channel faders and master are zero. Compare analyser peaks before the output destination per [Web Audio GainNode](https://www.w3.org/TR/webaudio/#GainNode). Chrome runs muted on loopback. No external media, device access, credentials or product code changes.
