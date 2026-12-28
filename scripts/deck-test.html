@@ -57,6 +57,25 @@ try {
   if (phone.querySelector('[data-source]')) throw Error('Offscreen replacement');
   phone.style.height = '220px';
   await wait(() => phone.querySelector('[data-source="B"]'), 'Visible replacement');
+  const { MobileTransportControls } = await import('/src/components/MobileTransportControls.tsx');
+  mobile.render(createElement(MobileTransportControls, {
+    isPlaying: false, isLiked: false, isDisliked: false,
+  }));
+  await wait(() => phone.querySelectorAll('button').length === 8, 'Missing mobile controls');
+  phone.style.height = '96px';
+  phone.style.zIndex = '100';
+  for (const width of [296, 343, 396]) {
+    phone.style.width = width + 'px';
+    const targets = [...phone.querySelectorAll('button'), phone.querySelector('[role="slider"]').closest('.touch-none')];
+    for (const target of targets) {
+      const rect = target.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      if (rect.width < 40 || rect.height < 40 || rect.left < 0 || rect.right > width ||
+          rect.top < 0 || rect.bottom > 96 || !target.contains(hit)) {
+        throw Error('Mobile hit area ' + width + ' ' + target.outerHTML.slice(0, 130));
+      }
+    }
+  }
   mobile.unmount();
   phone.remove();
   // Tap both output channels just before the physical destination, independently per deck.

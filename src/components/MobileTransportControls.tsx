@@ -88,16 +88,17 @@ export const MobileTransportControls = memo(function MobileTransportControls({
   const handleForwardStart = useCallback(() => startHold('forward'), [startHold]);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2 shrink-0">
       {/* Main controls row */}
-      <div className="flex items-center justify-between gap-1 px-1.5">
+      <div className="flex flex-wrap items-center justify-between">
         {/* Shuffle */}
         <button
           onClick={onToggleShuffle}
-          className={`control-button w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center transition-all ${
+          className={`control-button w-10 h-10 rounded-full flex items-center justify-center transition-all ${
             isShuffle ? 'text-primary bg-primary/20' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
           aria-label="Toggle Shuffle"
+          aria-pressed={!!isShuffle}
         >
           <Shuffle className="w-3 h-3" />
         </button>
@@ -105,11 +106,12 @@ export const MobileTransportControls = memo(function MobileTransportControls({
         {/* Rewind */}
         <button
           onPointerDown={handleRewindStart}
+          onClick={event => { if (event.detail === 0) onSkipBackward(5); }}
           onPointerUp={stopHold}
           onPointerLeave={stopHold}
           onPointerCancel={stopHold}
           onLostPointerCapture={stopHold}
-          className={`control-button touch-none w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all ${
+          className={`control-button touch-none w-10 h-10 rounded-full flex items-center justify-center transition-all ${
             isHoldingRewind ? 'bg-primary/20 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
           aria-label="Rewind"
@@ -120,7 +122,7 @@ export const MobileTransportControls = memo(function MobileTransportControls({
         {/* Previous */}
         <button
           onClick={onPrevious}
-          className="control-button w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-foreground hover:bg-muted transition-all"
+          className="control-button w-10 h-10 rounded-full flex items-center justify-center text-foreground hover:bg-muted transition-all"
           aria-label="Previous track"
         >
           <SkipBack className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -142,7 +144,7 @@ export const MobileTransportControls = memo(function MobileTransportControls({
         {/* Next */}
         <button
           onClick={onNext}
-          className="control-button w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-foreground hover:bg-muted transition-all"
+          className="control-button w-10 h-10 rounded-full flex items-center justify-center text-foreground hover:bg-muted transition-all"
           aria-label="Next track"
         >
           <SkipForward className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -151,11 +153,12 @@ export const MobileTransportControls = memo(function MobileTransportControls({
         {/* Fast forward */}
         <button
           onPointerDown={handleForwardStart}
+          onClick={event => { if (event.detail === 0) onSkipForward(5); }}
           onPointerUp={stopHold}
           onPointerLeave={stopHold}
           onPointerCancel={stopHold}
           onLostPointerCapture={stopHold}
-          className={`control-button touch-none w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all ${
+          className={`control-button touch-none w-10 h-10 rounded-full flex items-center justify-center transition-all ${
             isHoldingForward ? 'bg-primary/20 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
           aria-label="Fast forward"
@@ -166,10 +169,11 @@ export const MobileTransportControls = memo(function MobileTransportControls({
         {/* Like */}
         <button
           onClick={onLike}
-          className={`control-button w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center transition-all ${
+          className={`control-button w-10 h-10 rounded-full flex items-center justify-center transition-all ${
             isLiked ? 'text-success bg-success/20' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
           aria-label="Like track"
+          aria-pressed={isLiked}
         >
           <ThumbsUp className="w-3 h-3" />
         </button>
@@ -180,10 +184,11 @@ export const MobileTransportControls = memo(function MobileTransportControls({
         {/* Dislike */}
         <button
           onClick={onDislike}
-          className={`control-button w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all shrink-0 ${
+          className={`control-button w-10 h-10 rounded-full flex items-center justify-center transition-all shrink-0 ${
             isDisliked ? 'text-destructive bg-destructive/20' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
           aria-label="Dislike track"
+          aria-pressed={isDisliked}
         >
           <ThumbsDown className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
         </button>
@@ -196,7 +201,8 @@ export const MobileTransportControls = memo(function MobileTransportControls({
             onValueChange={onVolumeChange}
             max={100}
             step={1}
-            className="w-full"
+            thumbLabel="Volume"
+            className="w-full h-10"
           />
           <span className="text-[10px] text-muted-foreground shrink-0 w-7 text-right">{volume}%</span>
         </div>

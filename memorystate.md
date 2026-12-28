@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-28
 
-- [PR #78](https://github.com/CarlosFranzetti/discogs-stream/pull/78) shipped at e36b897 with 355 tests. M6 removes title preload and uses a visible player when linked. Verify iPhone start, scroll, seek and direct handoff with real audio.
+- [PR #79](https://github.com/CarlosFranzetti/discogs-stream/pull/79) shipped at 9ad51d7 with 355 tests. M3 transport targets and keyboard scan are under review. Verify physical touch, provider resume after scrolling and direct handoff.
 - Local A/B files stay in the browser. Manual ±8% pitch, fine nudges, three-band EQ and optional left master / right pre-fader cue ship with stereo as default. Library speeds depend on the provider. Live audio, Mac, iPhone and physical cable checks remain open.
 - R1 #28 restored release checks and mobile scrolling. R2 #30, #41 and #42 covered theme, overscroll, keyboard seek and cancellation. R3 #43, #44 and #46 to #48 covered dependency patches and sync recovery. See [history](docs/HISTORY.md) and [remaining acceptance checks](.planning/ROADMAP.md). Earlier notes follow.
 - **Review round (now live)**: nine agents (3 research, 6 review) found problems in the player, track lookup, cloud saving, background verifier, decks and desktop, library data, and edge functions / workflows; all are fixed and merged (detail in `docs/HISTORY.md` 2026-12-04). A second pass (three reviewers over the fix commits) found no path where a playing video is replaced, stopped or skipped; it found edge cases in cloud load, the saver, `usePlayer`, `YouTubePlayer`, the verifier, playlists, decks, the CSV parser and the sign-in callback, all fixed (`3dbb75c`, `3bf50cc`). Checked by tests and headless Chromium only.

@@ -620,3 +620,9 @@ M5 removes separate mouse and touch handlers because browsers can send [compatib
 [PR #78](https://github.com/CarlosFranzetti/discogs-stream/pull/78) passed 355 tests and muted Chrome. Preview 8f6efb4 and production e36b897 served all four routes.
 
 Remove the hidden title preload. Use the artwork space for a linked video, preserving vinyl for unresolved and direct sources. Follow [YouTube size and visibility guidance](https://developers.google.com/youtube/terms/required-minimum-functionality) with a 200px minimum on both axes and a 51% visibility threshold for new embeds. Preserve the same player across scrolling. No new provider, storage, data permissions or credentials. Chrome fixture uses an inert child in a clipped container. It cannot prove live startup, modal occlusion, replay after pause, direct handoff or physical device behavior. Check those separately. See release PR for results.
+
+### 2026-12-28 | M3 short-screen transport
+
+[PR #79](https://github.com/CarlosFranzetti/discogs-stream/pull/79) passed 355 tests and muted Chrome checks. Preview 8ff1ce4 and production 9ad51d7 served four routes.
+
+Increase transport buttons from 20 to 28px minimums to the project target of 40px. See [W3C target size guidance](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html). Give the volume track a 40px hit area and name its slider. Handle zero-detail activation for keyboard and assistive input without repeating the pointer step. Simulate input and measure eight buttons plus volume in Chrome containers 296, 343 and 396px wide by 96px high. No new data, storage, provider or permission access. Physical touch remains open. The startup visibility gate does not guard all resume calls in usePlayer and YouTubePlayer. Review separately. Release evidence in PR.

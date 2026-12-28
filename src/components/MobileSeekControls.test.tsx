@@ -88,6 +88,21 @@ describe('MobileTransportControls hold-to-scan', () => {
     onSkipBackward: vi.fn(), onSkipForward: vi.fn(), onLike: vi.fn(), onDislike: vi.fn(),
   });
 
+  it.each(['Rewind', 'Fast forward'])('steps once per pointer or keyboard activation of %s', label => {
+    const p = props();
+    const { getByRole } = render(<MobileTransportControls {...p} />);
+    const button = getByRole('button', { name: label });
+    const step = label === 'Rewind' ? p.onSkipBackward : p.onSkipForward;
+    fireEvent.pointerDown(button);
+    fireEvent.pointerUp(button);
+    fireEvent.click(button, { detail: 1 });
+    expect(step.mock.calls).toEqual([[5]]);
+    fireEvent.click(button, { detail: 0 });
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(step.mock.calls).toEqual([[5], [5]]);
+    expect(getByRole('slider', { name: 'Volume' })).toBeTruthy();
+  });
+
   it.each(['track', 'engine', 'blur', 'capture'] as const)('ends a scan on %s change', reason => {
     const p = props();
     const { getByLabelText, rerender } = render(<MobileTransportControls {...p} trackId="a" direct />);
