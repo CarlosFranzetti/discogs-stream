@@ -19,7 +19,7 @@ Historical mobile UX audit backlog (tracked in the roadmap as Phase F). A read-o
 - [ ] M4 Pointer scan uses current callbacks and separate direct and iframe clocks. Verify one five-second tap, one-second hold steps, cancellation and track changes on iPhone with both sources.
 - [ ] M5 MobileTimeline uses pointer capture, touch-none and pointercancel with simulated coverage. Verify touch-action and one seek per tap on real devices.
 - [ ] M6 Verify visible single-player startup on iPhone after removal of the title preload. Check playback after scrolling and direct handoff.
-- [ ] M7 `/manifest.json` is the Chrome-extension manifest, not a web app manifest, so Android cannot install the PWA standalone. Needs a separate `site.webmanifest` plus 192 and 512 icons. `public/manifest.json`, `index.html`
+- [ ] M7 Verify standalone Android installation and iPhone home-screen launch with the separate web manifest and 192 / 512 PNGs.
 - [ ] M8 Startup now restores the saved theme. Verify the title screen on a cold mobile launch.
 
 ### LOW
@@ -177,7 +177,7 @@ Done: R1 (merge of `claude/check-out-jkrunj` as PR #23, `71a555a`, 2026-11-30; C
 - [ ] F6 Rewind / fast-forward on touch, including direct-audio mode (M4)
 - [ ] F7 Timeline touch seeking: `touch-action: none`, verify cancellation on device (M5)
 - [ ] F8 Verify one visible player on Start Listening (M6).
-- [ ] F9 Real web app manifest and 192 / 512 icons so Android can install the PWA (M7); pairs with D3
+- [ ] F9 Check installed launch on Android (M7). Offline support is tracked separately in D3.
 - [ ] F10 Apply the saved theme on the title screen (M8)
 - [ ] F11 The LOW items: pitch-row layout shift, sticky hover on touch, `/library` safe area, remaining `100vh`, one product name instead of three, apple-touch-icon, theme-color, toast safe area
 - [ ] F12 Typography pass: the panel title moved from the serif display face to bold sans on 2026-11-21 at Carlos's request. Decide whether the remaining serif headings (the player's track title, the global `h1, h2, h3` rule in `src/index.css`) follow.
