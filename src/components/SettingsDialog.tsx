@@ -62,7 +62,7 @@ function SectionHeader({ icon, label }: { icon: React.ReactNode; label: string }
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex min-h-10 items-center justify-between gap-3">
       <div className="min-w-0">
         <Label className="text-xs text-foreground/80">{label}</Label>
         {hint && <p className="text-[10px] text-muted-foreground/60 leading-tight">{hint}</p>}
@@ -76,7 +76,8 @@ function Pill({ active, onClick, children }: { active: boolean; onClick: () => v
   return (
     <button
       onClick={onClick}
-      className={`px-2.5 py-0.5 rounded-full text-[11px] border transition-colors ${
+      aria-pressed={active}
+      className={`min-h-10 min-w-10 px-2.5 py-0.5 rounded-full text-[11px] border transition-colors ${
         active
           ? 'bg-primary/15 text-primary border-primary/40'
           : 'bg-muted/60 text-muted-foreground border-transparent hover:border-border'
@@ -215,11 +216,11 @@ export function SettingsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
+        <Button aria-label="Settings" variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
           <Settings className="w-5 h-5" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[400px] bg-card border-border p-0 font-sans max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)]">
+      <DialogContent className="sm:max-w-[400px] bg-card border-border p-0 font-sans max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)] [&>button]:right-1 [&>button]:top-0 [&>button]:size-10 [&>button]:grid [&>button]:place-items-center">
         <DialogHeader className="px-5 pt-3 pb-2 border-b border-border/50">
           <DialogTitle className="text-sm font-medium text-foreground">Settings</DialogTitle>
         </DialogHeader>
@@ -232,6 +233,8 @@ export function SettingsDialog({
 
             <Row label="Pulse animation">
               <Switch
+                aria-label="Pulse animation"
+                className="relative before:absolute before:-inset-y-2.5 before:inset-x-0"
                 checked={settings.pulseEnabled}
                 onCheckedChange={(val) => updateSetting('pulseEnabled', val)}
               />
@@ -239,6 +242,8 @@ export function SettingsDialog({
 
             <Row label="Rainbow pulse" hint="Slow randomised colour cycle">
               <Switch
+                aria-label="Rainbow pulse"
+                className="relative before:absolute before:-inset-y-2.5 before:inset-x-0"
                 checked={settings.rainbowPulse}
                 disabled={!settings.pulseEnabled}
                 onCheckedChange={(val) => updateSetting('rainbowPulse', val)}
@@ -247,6 +252,8 @@ export function SettingsDialog({
 
             <Row label="Activity messages" hint="Cover-art & expansion progress toasts">
               <Switch
+                aria-label="Activity messages"
+                className="relative before:absolute before:-inset-y-2.5 before:inset-x-0"
                 checked={settings.showActivityMessages}
                 onCheckedChange={(val) => updateSetting('showActivityMessages', val)}
               />
@@ -288,7 +295,7 @@ export function SettingsDialog({
             <div className="grid grid-cols-2 gap-2">
               <Button
                 variant="outline" size="sm"
-                className="justify-between text-xs h-8 px-3"
+                className="justify-between text-xs min-h-10 px-3"
                 onClick={() => collectionInputRef.current?.click()}
                 disabled={isCSVLoading}
               >
@@ -297,7 +304,7 @@ export function SettingsDialog({
               </Button>
               <Button
                 variant="outline" size="sm"
-                className="justify-between text-xs h-8 px-3"
+                className="justify-between text-xs min-h-10 px-3"
                 onClick={() => wantlistInputRef.current?.click()}
                 disabled={isCSVLoading}
               >
@@ -306,7 +313,7 @@ export function SettingsDialog({
               </Button>
             </div>
 
-            <Button variant="outline" size="sm" onClick={handleExportCSV} className="w-full gap-2 text-xs h-8">
+            <Button variant="outline" size="sm" onClick={handleExportCSV} className="w-full gap-2 text-xs min-h-10">
               <Download className="w-3 h-3" /> Export playlist CSV
             </Button>
 
@@ -316,7 +323,7 @@ export function SettingsDialog({
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   variant="outline" size="sm"
-                  className="w-full gap-1.5 text-[11px] h-8"
+                  className="w-full gap-1.5 text-[11px] min-h-10"
                   onClick={() => handleReload('collection')}
                   disabled={!onReloadCollection || reloadingSource !== null}
                 >
@@ -325,7 +332,7 @@ export function SettingsDialog({
                 </Button>
                 <Button
                   variant="outline" size="sm"
-                  className="w-full gap-1.5 text-[11px] h-8"
+                  className="w-full gap-1.5 text-[11px] min-h-10"
                   onClick={() => handleReload('wantlist')}
                   disabled={!onReloadWantlist || reloadingSource !== null}
                 >
@@ -359,7 +366,7 @@ export function SettingsDialog({
                     <span className="text-sm font-medium">{discogsUsername}</span>
                     <span className="text-xs text-muted-foreground">connected</span>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={onDisconnectDiscogs} className="text-[11px] h-6 px-2 text-muted-foreground hover:text-foreground">
+                  <Button variant="ghost" size="sm" onClick={onDisconnectDiscogs} className="text-[11px] min-h-10 px-2 text-muted-foreground hover:text-foreground">
                     Disconnect
                   </Button>
                 </div>
@@ -380,7 +387,7 @@ export function SettingsDialog({
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     variant="outline" size="sm"
-                    className="w-full gap-1.5 text-[11px] h-8"
+                    className="w-full gap-1.5 text-[11px] min-h-10"
                     onClick={onSyncNow}
                     disabled={isSyncing || !onSyncNow}
                   >
@@ -389,7 +396,7 @@ export function SettingsDialog({
                   </Button>
                   {onRescanNow ? <Button
                     variant="outline" size="sm"
-                    className="w-full gap-1.5 text-[11px] h-8"
+                    className="w-full gap-1.5 text-[11px] min-h-10"
                     onClick={handleRescan}
                     disabled={isRescanning || !onRescanNow}
                   >
@@ -399,7 +406,7 @@ export function SettingsDialog({
                 </div>
               </div>
             ) : (
-              <Button variant="outline" size="sm" className="w-full gap-2 text-xs h-8" onClick={onConnectDiscogs}>
+              <Button variant="outline" size="sm" className="w-full gap-2 text-xs min-h-10" onClick={onConnectDiscogs}>
                 <LogIn className="w-3 h-3" /> Connect Discogs Account
               </Button>
             )}
@@ -407,11 +414,11 @@ export function SettingsDialog({
 
           <div className="border-t border-border/40" />
 
-          {/* ─────────── Danger zone — clear (30% smaller) ─────────── */}
+          {/* ─────────── Danger zone — clear ─────────── */}
           <section>
             <button
               onClick={handleClear}
-              className="w-full flex items-center justify-center gap-1.5 text-[10px] h-6 rounded text-destructive/70 hover:text-destructive hover:bg-destructive/10 transition-colors"
+              className="w-full flex items-center justify-center gap-1.5 text-[10px] min-h-10 rounded text-destructive/70 hover:text-destructive hover:bg-destructive/10 transition-colors"
             >
               <Trash2 className="w-2.5 h-2.5" /> Clear all data &amp; reset
             </button>

@@ -1913,7 +1913,10 @@ export function MobilePlayer() {
       {/* Main content */}
       <main className="flex-1 flex flex-col px-3 sm:px-4 pt-8 pb-2 overflow-y-auto overscroll-contain min-h-0">
         {!directAudioUrl && embedId ? (
-          <VideoViewport source={embedId}>
+          <VideoViewport
+            source={embedId}
+            blocked={isOptionsOpen || showReloadConfirm || (!isDesktop && sidebarOpen)}
+          >
             <YouTubePlayer
               videoId={embedId}
               isPlaying={isPlaying}

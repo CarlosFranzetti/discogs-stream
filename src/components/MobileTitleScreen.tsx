@@ -247,7 +247,7 @@ export function MobileTitleScreen({
                         <span className="text-[11px] text-foreground/80">{csvCollectionCount} collection</span>
                       </div>
                       {onClearCollection && (
-                        <button onClick={onClearCollection} disabled={isCSVLoading} className="text-muted-foreground hover:text-primary">
+                        <button aria-label="Clear collection CSV" onClick={onClearCollection} disabled={isCSVLoading} className="grid size-10 shrink-0 place-items-center text-muted-foreground hover:text-primary">
                           <X className="w-3 h-3" />
                         </button>
                       )}
@@ -260,7 +260,7 @@ export function MobileTitleScreen({
                         <span className="text-[11px] text-foreground/80">{csvWantlistCount} wantlist</span>
                       </div>
                       {onClearWantlist && (
-                        <button onClick={onClearWantlist} disabled={isCSVLoading} className="text-muted-foreground hover:text-primary">
+                        <button aria-label="Clear wantlist CSV" onClick={onClearWantlist} disabled={isCSVLoading} className="grid size-10 shrink-0 place-items-center text-muted-foreground hover:text-primary">
                           <X className="w-3 h-3" />
                         </button>
                       )}
