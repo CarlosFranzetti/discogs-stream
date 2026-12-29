@@ -234,6 +234,26 @@ export function useDeck(options: {
     if (current !== undefined || available.length) return { current, available };
   }, []);
 
+  /** Moves the playhead and leaves the deck paused (pausing first if it is live, so nothing plays from the old spot). */
+  const pauseAt = useCallback(
+    (target: number) => {
+      const p = readyPlayerRef.current;
+      if (!p) return;
+      const wasPlaying = stateRef.current.status === 'playing';
+      pausedSeekRef.current = true;
+      later(() => {
+        pausedSeekRef.current = false;
+      }, PAUSED_SEEK_GUARD_MS);
+      if (wasPlaying && typeof p.pauseVideo === 'function') p.pauseVideo();
+      if (typeof p.seekTo === 'function') p.seekTo(target, true);
+      if (!wasPlaying && typeof p.pauseVideo === 'function') p.pauseVideo();
+      update({ time: target });
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(readNow, 250);
+    },
+    [update, readNow, later],
+  );
+
   const onPlayerState = useCallback(
     (code: number) => {
       const current = stateRef.current.status;
@@ -267,7 +287,15 @@ export function useDeck(options: {
       } else if (code === 0) {
         clearPlayRequest();
         pausedSeekRef.current = false;
-        previewRef.current = false;
+        clearNudge();
+        if (previewRef.current) {
+          // ENDED is no longer playing. Pause after seeking and suppress late starts.
+          previewRef.current = false;
+          holdPauseRef.current = true;
+          update({ status: 'paused' });
+          pauseAt(stateRef.current.cue);
+          return;
+        }
         update({ status: 'ended' });
       } else if (code === 5) {
         // A reused iframe can deliver CUED after another selection or Play.
@@ -279,7 +307,7 @@ export function useDeck(options: {
       }
       readNow();
     },
-    [update, readNow, clearPlayRequest, readSpeed, stopRequestTimer],
+    [update, readNow, clearPlayRequest, readSpeed, stopRequestTimer, clearNudge, pauseAt],
   );
 
   const clearPlayerTimeout = useCallback(() => {
@@ -552,26 +580,6 @@ export function useDeck(options: {
     if (stateRef.current.status === 'playing' || stateRef.current.bufferingPlay) pause();
     else play();
   }, [play, pause]);
-
-  /** Moves the playhead and leaves the deck paused (pausing first if it is live, so nothing plays from the old spot). */
-  const pauseAt = useCallback(
-    (target: number) => {
-      const p = readyPlayerRef.current;
-      if (!p) return;
-      const wasPlaying = stateRef.current.status === 'playing';
-      pausedSeekRef.current = true;
-      later(() => {
-        pausedSeekRef.current = false;
-      }, PAUSED_SEEK_GUARD_MS);
-      if (wasPlaying && typeof p.pauseVideo === 'function') p.pauseVideo();
-      if (typeof p.seekTo === 'function') p.seekTo(target, true);
-      if (!wasPlaying && typeof p.pauseVideo === 'function') p.pauseVideo();
-      update({ time: target });
-      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = setTimeout(readNow, 250);
-    },
-    [update, readNow, later],
-  );
 
   // A seek before PLAYING would take the paused path and cancel startup.
   const startingPlayback = useCallback(() =>

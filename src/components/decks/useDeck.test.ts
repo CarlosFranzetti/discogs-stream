@@ -324,6 +324,39 @@ describe('useDeck', () => {
     expect(p.pauseVideo).toHaveBeenCalled();
   });
 
+  it.each([false, true])('handles library preview end with Play latch %s', async latch => {
+    const { hook, p } = await setup();
+    const api = hook.result.current[1];
+    act(() => {
+      p.emit(5);
+      p.time = 190;
+      api.cuePress();
+      api.cueRelease();
+      api.cuePress();
+      p.emit(1);
+      if (latch) api.toggle();
+      p.time = p.duration;
+      p.emit(0);
+      api.cueRelease();
+    });
+    expect(hook.result.current[0]).toMatchObject({
+      status: latch ? 'ended' : 'paused', time: latch ? 200 : 190, cue: 190,
+    });
+    if (latch) {
+      expect(p.seekTo).not.toHaveBeenCalled();
+    } else {
+      expect(p.seekTo).toHaveBeenCalledOnce();
+      expect(p.seekTo).toHaveBeenCalledWith(190, true);
+      p.pauseVideo.mockClear();
+      act(() => p.emit(1));
+      expect(p.pauseVideo).toHaveBeenCalledOnce();
+      expect(api.canLoad()).toBe(true);
+      act(() => { api.play(); p.emit(1); });
+      expect(api.canLoad()).toBe(false);
+    }
+    hook.unmount();
+  });
+
   it('Play pressed during a CUE hold latches: the deck keeps playing after release', async () => {
     const { hook, p } = await setup();
     act(() => p.emit(5));

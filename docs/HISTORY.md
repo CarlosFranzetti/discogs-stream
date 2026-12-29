@@ -668,3 +668,7 @@ Use four npm registry records from Dependabot commit 9fb06c4, within existing ra
 ### 2026-12-29 R5 local cue recovery
 
 A local file can advance while [AudioContext.resume()](https://www.w3.org/TR/webaudio-1.0/#dom-audiocontext-resume) is pending. If startup rejects before native pause, return a held preview to cue. When Play has committed the preview, preserve the advanced position. Ignore obsolete attempts and completed playback. Simulated tests reject the combined start via the media promise after advancing from 12 to 13 seconds, then dispatch pause, release cue and retry. Physical interruption and audible routing remain open. No new file access, network calls, providers or permissions. PR #87 remains separate and retains the affected ws and selector parser versions.
+
+### 2026-12-29 R5 library cue completion
+
+Return a held library preview to its cue on ENDED. Cancel queued nudges and suppress late PLAYING until the next intentional start. A preview committed with Play ends normally. The [YouTube IFrame API](https://developers.google.com/youtube/iframe_api_reference#seekTo) can start playback on seek from ENDED and may land on an earlier keyframe. Use the existing seek then pause path. Simulated provider events cover both outcomes. Actual seek accuracy and audible output remain unverified. No new origins, credentials, storage, media extraction or rate changes.
