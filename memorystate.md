@@ -7,7 +7,7 @@
 
 ## Recovery checkpoint, 2026-12-28
 
-- [PR #81](https://github.com/CarlosFranzetti/discogs-stream/pull/81) shipped at a1a6231 with 360 tests. Single-player starts now account for dialog state. Verify physical touch, live provider behavior and direct handoff.
+- [PR #82](https://github.com/CarlosFranzetti/discogs-stream/pull/82) shipped at 57a3902 with 360 tests. M7 separates web installation from extension metadata. Check Android installation and iPhone home-screen launch on devices.
 - Local A/B files stay in the browser. Manual ±8% pitch, fine nudges, three-band EQ and optional left master / right pre-fader cue ship with stereo as default. Library speeds depend on the provider. Live audio, Mac, iPhone and physical cable checks remain open.
 - R1 #28 restored release checks and mobile scrolling. R2 #30, #41 and #42 covered theme, overscroll, keyboard seek and cancellation. R3 #43, #44 and #46 to #48 covered dependency patches and sync recovery. See [history](docs/HISTORY.md) and [remaining acceptance checks](.planning/ROADMAP.md). Earlier notes follow.
 - **Review round (now live)**: nine agents (3 research, 6 review) found problems in the player, track lookup, cloud saving, background verifier, decks and desktop, library data, and edge functions / workflows; all are fixed and merged (detail in `docs/HISTORY.md` 2026-12-04). A second pass (three reviewers over the fix commits) found no path where a playing video is replaced, stopped or skipped; it found edge cases in cloud load, the saver, `usePlayer`, `YouTubePlayer`, the verifier, playlists, decks, the CSV parser and the sign-in callback, all fixed (`3dbb75c`, `3bf50cc`). Checked by tests and headless Chromium only.

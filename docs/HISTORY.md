@@ -638,3 +638,9 @@ Increase transport buttons from 20 to 28px minimums to the project target of 40p
 [PR #81](https://github.com/CarlosFranzetti/discogs-stream/pull/81) passed 360 tests and muted Chrome checks. Preview 4c87f76 and production a1a6231 served four routes.
 
 Include Settings, reload confirmation and the phone playlist sheet in the single-player start guard. Observe body-level dialog portals through exit. Preserve the current instance. See [YouTube scripted playback and overlays](https://developers.google.com/youtube/terms/required-minimum-functionality). This guard only addresses new starts, not all possible visual obstruction. Test the Settings portal in Chrome with simulated playback. Increase Settings and CSV clear hit areas toward the project’s 40px target ([W3C guidance](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)). No changes to clear callbacks, provider access, storage or permissions. Physical touch and live playback remain open. Release evidence in PR.
+
+### 2026-12-28 | M7 web installation metadata
+
+[PR #82](https://github.com/CarlosFranzetti/discogs-stream/pull/82) passed 360 tests and muted Chrome checks. Preview 8917a80 and production 57a3902 served four routes.
+
+The web page linked the extension manifest. Follow [Chrome installation criteria](https://web.dev/articles/install-criteria) with a separate site.webmanifest and two same-origin vinyl PNGs. Launch at the library entry point without forcing demo mode or retaining query parameters. Preserve the extension manifest and permissions. No service worker, cache, network origin or database changes. Chrome checks the web link, metadata and decoded image dimensions. Physical installation, installed launch and demo reload remain separate checks. Release evidence in PR.
