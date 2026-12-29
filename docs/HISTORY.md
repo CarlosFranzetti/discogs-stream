@@ -632,3 +632,9 @@ Increase transport buttons from 20 to 28px minimums to the project target of 40p
 [PR #80](https://github.com/CarlosFranzetti/discogs-stream/pull/80) passed 357 tests, 27 mobile target measurements and muted Chrome checks. Preview 196e308 and production ec3f289 served four routes.
 
 [YouTube scripted playback](https://developers.google.com/youtube/terms/required-minimum-functionality) requires more than half visibility for automatic starts. Reuse the 51% viewport signal across transport, seek resume, ready and retry calls. Coalesce blocked starts per player, clear on pause, cue paused changes and stop retrying a hidden code 5 error. Keep the same embed during scroll. Weak references only, no new network endpoints or persisted state. Test with a simulated provider and Chrome clipping. Modal overlap, live playback, device interruptions and physical output are separate checks. Release results in PR.
+
+### 2026-12-28 | R5 dialog visibility and M3 controls
+
+[PR #81](https://github.com/CarlosFranzetti/discogs-stream/pull/81) passed 360 tests and muted Chrome checks. Preview 4c87f76 and production a1a6231 served four routes.
+
+Include Settings, reload confirmation and the phone playlist sheet in the single-player start guard. Observe body-level dialog portals through exit. Preserve the current instance. See [YouTube scripted playback and overlays](https://developers.google.com/youtube/terms/required-minimum-functionality). This guard only addresses new starts, not all possible visual obstruction. Test the Settings portal in Chrome with simulated playback. Increase Settings and CSV clear hit areas toward the project’s 40px target ([W3C guidance](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)). No changes to clear callbacks, provider access, storage or permissions. Physical touch and live playback remain open. Release evidence in PR.

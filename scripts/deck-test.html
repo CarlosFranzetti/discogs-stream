@@ -76,6 +76,30 @@ try {
   if (phone.querySelector('[data-source]')) throw Error('Offscreen replacement');
   phone.style.height = '220px';
   await wait(() => phone.querySelector('[data-source="B"]'), 'Visible replacement');
+  // Exercise the real portal, including its exit animation, without a provider.
+  const { SettingsDialog } = await import('/src/components/SettingsDialog.tsx');
+  const settingsHost = document.createElement('div');
+  document.body.append(settingsHost);
+  const settingsRoot = createRoot(settingsHost);
+  settingsRoot.render(createElement(SettingsDialog, {}));
+  await wait(() => byLabel('Settings'), 'Settings trigger');
+  byLabel('Settings').click();
+  await wait(() => document.querySelector('[role="dialog"]'), 'Settings open');
+  await settle();
+  await settle();
+  const dialog = document.querySelector('[role="dialog"]');
+  requestVideoPlay(simulated);
+  if (starts !== 1) throw Error('Resume behind settings');
+  const closeSettings = dialog.querySelector(':scope > button');
+  if (!closeSettings || closeSettings.offsetWidth < 40 || closeSettings.offsetHeight < 40) throw Error('Settings closeSettings size');
+  for (const button of dialog.querySelectorAll('button:not([role="switch"])')) {
+    if (button.offsetHeight < 40 || button.offsetWidth < 40) throw Error('Settings target ' + button.textContent);
+  }
+  closeSettings.click();
+  await wait(() => !dialog.isConnected && starts === 2, 'Resume after settings');
+  settingsRoot.unmount();
+  settingsHost.remove();
+  await settle();
   const { MobileTransportControls } = await import('/src/components/MobileTransportControls.tsx');
   mobile.render(createElement(MobileTransportControls, {
     isPlaying: false, isLiked: false, isDisliked: false,
