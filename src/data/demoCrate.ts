@@ -122,3 +122,18 @@ export const DEMO_TRACKS: Track[] = SEEDS.map((seed, index) => {
     source: 'collection',
   };
 });
+
+// A demo link may be processed after CSV or cache restoration in the same render.
+export function demoIfEmpty(previous: Track[]): Track[] {
+  return previous.length ? previous : DEMO_TRACKS;
+}
+
+export function replaceLibrarySource(
+  previous: Track[],
+  source: 'collection' | 'wantlist',
+  incoming: Track[],
+): Track[] {
+  const fresh = incoming.filter(track => track.source === source && !isDemoTrack(track));
+  if (!fresh.length) return previous;
+  return [...previous.filter(track => track.source !== source && !isDemoTrack(track)), ...fresh];
+}

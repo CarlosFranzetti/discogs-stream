@@ -1,3 +1,4 @@
+import { isDemoTrack } from './demoCrate';
 import type { Track } from '@/types/track';
 
 const CACHE_PREFIX = 'discogs-stream:discogs-tracks';
@@ -32,7 +33,12 @@ export function readDiscogsCache(username: string): DiscogsTracksCache | null {
       localStorage.removeItem(getCacheKey(username));
       return null;
     }
-    return parsed;
+    // Older builds could persist a demo collection alongside a real wantlist.
+    // Filter on read without rewriting the stored value or extending its TTL.
+    const real = (track: Track) => typeof track?.id === 'string' && !isDemoTrack(track);
+    const discogsTracks = parsed.discogsTracks.filter(real);
+    if (parsed.discogsTracks.length && !discogsTracks.length) return null;
+    return { ...parsed, discogsTracks, playableTracks: parsed.playableTracks.filter(real) };
   } catch (error) {
     console.error('Unable to read Discogs cache', error);
     localStorage.removeItem(getCacheKey(username));
@@ -58,12 +64,14 @@ export function writeDiscogsCache(
   if (!username || typeof window === 'undefined') return;
 
   try {
-    if (discogsTracks.length > MAX_LOCALLY_CACHED_TRACKS) {
+    const library = discogsTracks.filter(track => !isDemoTrack(track));
+    if (discogsTracks.length && !library.length) return;
+    if (library.length > MAX_LOCALLY_CACHED_TRACKS) {
       localStorage.removeItem(getCacheKey(username));
       return;
     }
     const payload: DiscogsTracksCache = {
-      discogsTracks,
+      discogsTracks: library,
       playableTracks: [],
       updatedAt: Date.now(),
     };

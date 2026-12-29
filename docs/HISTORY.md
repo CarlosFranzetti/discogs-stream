@@ -644,3 +644,9 @@ Include Settings, reload confirmation and the phone playlist sheet in the single
 [PR #82](https://github.com/CarlosFranzetti/discogs-stream/pull/82) passed 360 tests and muted Chrome checks. Preview 8917a80 and production 57a3902 served four routes.
 
 The web page linked the extension manifest. Follow [Chrome installation criteria](https://web.dev/articles/install-criteria) with a separate site.webmanifest and two same-origin vinyl PNGs. Launch at the library entry point without forcing demo mode or retaining query parameters. Preserve the extension manifest and permissions. No service worker, cache, network origin or database changes. Chrome checks the web link, metadata and decoded image dimensions. Physical installation, installed launch and demo reload remain separate checks. Release evidence in PR.
+
+### 2026-12-29 | R2 demo reload and R3 cache isolation
+
+[PR #83](https://github.com/CarlosFranzetti/discogs-stream/pull/83) passed 360 tests and Chrome icon decoding. Preview 34777d9 and production f1c4196 served four routes, the web manifest and both icons.
+
+Starting with demo collection rows, refreshing the wantlist kept demo rows because their source differed. The local writer skipped only all-demo arrays. Drop demo rows on successful partial refresh and filter both legacy arrays on read. Preserve owner keys, expiry and real track order. Use a [React updater](https://react.dev/learn/queueing-a-series-of-state-updates) for demo links so queued CSV and cache restoration wins. Check [Web Storage](https://html.spec.whatwg.org/multipage/webstorage.html) with synthetic data in a disposable Chrome profile. No cloud writes, credential changes or new permissions in these checks. Authenticated end-to-end reload remains unverified. Release evidence in PR.

@@ -32,7 +32,7 @@ import { QuotaBanner } from './QuotaBanner';
 import { toast } from 'sonner';
 import { useSettings } from '@/hooks/useSettings';
 import { useUserPlaylists } from '@/hooks/useUserPlaylists';
-import { DEMO_TRACKS, isDemoTrack } from '@/data/demoCrate';
+import { demoIfEmpty, isDemoTrack, replaceLibrarySource } from '@/data/demoCrate';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { useTrackMediaResolver } from '@/hooks/useTrackMediaResolver';
 import { useBackgroundVerifier } from '@/hooks/useBackgroundVerifier';
@@ -1508,7 +1508,11 @@ export function MobilePlayer() {
       return;
     }
     noteCloudRows(rows);
-    const fromDb: Track[] = usableRows(rows).map(rowToTrack);
+    const fromDb = usableRows(rows).map(rowToTrack).filter(t => t.source === source && !isDemoTrack(t));
+    if (!fromDb.length) {
+      toast.info('No usable tracks to reload');
+      return;
+    }
     // Let placeholders from the fresh pull re-expand
     for (const key of [...expandedReleaseIdsRef.current]) {
       if (key.startsWith(`${source}-`)) expandedReleaseIdsRef.current.delete(key);
@@ -1521,7 +1525,7 @@ export function MobilePlayer() {
         expandedReleaseIdsRef.current.add(key);
       }
     }
-    setDiscogsTracks((prev) => [...prev.filter((t) => t.source !== source), ...fromDb]);
+    setDiscogsTracks((prev) => replaceLibrarySource(prev, source, fromDb));
     toast.success(`Reloaded ${fromDb.length} ${source} tracks from cloud cache`);
   }, [loadTracks, ownerKey, noteCloudRows]);
 
@@ -1554,18 +1558,14 @@ export function MobilePlayer() {
   // Demo crate — a session-only library so the app can be tried with no login
   // and no CSV. Only offered while the library is empty (see title screen).
   const handleLoadDemo = useCallback(() => {
-    setDiscogsTracks(DEMO_TRACKS);
+    setDiscogsTracks(demoIfEmpty);
     setHasUserInteracted(true);
-    toast.success(`Demo crate loaded — ${DEMO_TRACKS.length} electro & techno cuts`);
   }, []);
 
-  // `?demo` deep link (used by the link-in-bio page): land straight in the
-  // crate. Safe for returning users — a real library replaces demo tracks as
-  // soon as it loads from localStorage or the cloud cache.
+  // The deep link must not replace a restored library.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has('demo')) handleLoadDemo();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [handleLoadDemo]);
 
   // CSV upload handlers with toast notifications and cover art scraping
   const handleCollectionCSVUpload = async (file: File) => {
