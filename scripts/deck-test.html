@@ -42,6 +42,17 @@ try {
     await img.decode();
     if (img.naturalWidth !== size || img.naturalHeight !== size) throw Error('Icon dimensions');
   }
+  // Synthetic tracks in the disposable Chrome profile only.
+  const demo = await import('/src/data/demoCrate.ts');
+  const cache = await import('/src/data/discogsCache.ts');
+  const wanted = { ...demo.DEMO_TRACKS[0], id: 'fixture-want', source: 'wantlist' };
+  const rows = demo.replaceLibrarySource(demo.demoIfEmpty([]), 'wantlist', [wanted]);
+  if (rows.length !== 1 || rows[0] !== wanted) throw Error('Demo survived wantlist reload');
+  cache.writeDiscogsCache('fixture', [...rows, ...demo.DEMO_TRACKS]);
+  const restored = cache.readDiscogsCache('fixture');
+  if (!restored || demo.demoIfEmpty(restored.discogsTracks).length !== 1 ||
+      restored.discogsTracks[0].id !== wanted.id) throw Error('Demo cache contamination');
+  cache.clearDiscogsCache('fixture');
   await import('/src/index.css');
   const { createElement } = await import('react');
   const { createRoot } = await import('react-dom/client');
