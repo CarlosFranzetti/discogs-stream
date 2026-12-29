@@ -250,6 +250,59 @@ describe('usePlayer — seeking', () => {
     (hook.result.current.playerRef as { current: unknown }).current = player;
   }
 
+  it('mounts an ordered playlist at its first row and restores library shuffle on exit', () => {
+    const hook = setup({ tracks: pick('w', 'z', 'u'), key: 'set' });
+    expect(ids(hook.result.current.playlist)).toEqual(['w', 'z', 'u']);
+    expect(hook.result.current.currentTrack.id).toBe('w');
+    expect(hook.result.current.isShuffle).toBe(false);
+    hook.rerender({ tracks: library, key: null });
+    expect(hook.result.current.isShuffle).toBe(true);
+  });
+
+  it.each(['select', 'next', 'previous', 'next release', 'previous release', 'restart'])(
+    'pause during %s cancels delayed playback before Decks takes over', action => {
+      vi.useFakeTimers();
+      const tracks = library.map((row, i) => ({ ...row, discogsReleaseId: i + 1 }));
+      const hook = setup({ tracks, key: 'set' });
+      const player = fakePlayer();
+      attach(hook, player);
+      act(() => hook.result.current.setCurrentIndex(2));
+      const api = hook.result.current;
+      act(() => {
+        if (action === 'select') api.selectTrack(1);
+        if (action === 'next') api.skipNext();
+        if (action === 'previous') api.skipPrev();
+        if (action === 'next release') api.skipNextRelease();
+        if (action === 'previous release') api.skipPrevRelease();
+        if (action === 'restart') api.playFromContext();
+      });
+      expect(hook.result.current.currentIndex).not.toBe(2);
+      act(() => hook.result.current.pause());
+      act(() => { vi.advanceTimersByTime(300); });
+      expect(player.playVideo).not.toHaveBeenCalled();
+      expect(hook.result.current.isPlaying).toBe(false);
+    },
+  );
+
+  it('starts only the last selection and drops a queued start on unmount', () => {
+    vi.useFakeTimers();
+    const hook = setup({ tracks: library, key: 'set' });
+    const player = fakePlayer();
+    attach(hook, player);
+    act(() => hook.result.current.selectTrack(1));
+    act(() => { vi.advanceTimersByTime(60); });
+    act(() => hook.result.current.selectTrack(3));
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(player.playVideo).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(60); });
+    expect(player.playVideo).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.currentTrack.id).toBe('w');
+    act(() => hook.result.current.skipNext());
+    hook.unmount();
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(player.playVideo).toHaveBeenCalledTimes(1);
+  });
+
   it('a seek while paused stays paused', () => {
     vi.useFakeTimers();
     const hook = setup();

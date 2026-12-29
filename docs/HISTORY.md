@@ -650,3 +650,11 @@ The web page linked the extension manifest. Follow [Chrome installation criteria
 [PR #83](https://github.com/CarlosFranzetti/discogs-stream/pull/83) passed 360 tests and Chrome icon decoding. Preview 34777d9 and production f1c4196 served four routes, the web manifest and both icons.
 
 Starting with demo collection rows, refreshing the wantlist kept demo rows because their source differed. The local writer skipped only all-demo arrays. Drop demo rows on successful partial refresh and filter both legacy arrays on read. Preserve owner keys, expiry and real track order. Use a [React updater](https://react.dev/learn/queueing-a-series-of-state-updates) for demo links so queued CSV and cache restoration wins. Check [Web Storage](https://html.spec.whatwg.org/multipage/webstorage.html) with synthetic data in a disposable Chrome profile. No cloud writes, credential changes or new permissions in these checks. Authenticated end-to-end reload remains unverified. Release evidence in PR.
+
+### 2026-12-29 | R2 playlist order and Decks handoff
+
+[PR #84](https://github.com/CarlosFranzetti/discogs-stream/pull/84) passed 366 tests and muted Chrome checks. Preview 2c2df7e and production a3ab766 served four routes.
+
+An ordered playlist mounted shuffled. Six selection and skip paths also queued uncancellable 100ms starts that survived pause on entering Decks. Initialize in playlist order and [cancel](https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html) the shared delayed start on pause, replacement, context switch, empty input or unmount. Test fake timers plus Chrome with the real hook and simulated provider. No new permissions, network, persistence or provider controls. Verify physical switching separately.
+
+R3 review of [main audit](https://github.com/CarlosFranzetti/discogs-stream/actions/runs/52476788743) still shows 6 moderate and 7 high production findings, including React Router and PostCSS. Review dependency changes separately from playback. Leave the 52-update Dependabot PR untouched. Release evidence in PR.

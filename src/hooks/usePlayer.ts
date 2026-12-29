@@ -60,7 +60,7 @@ export function usePlayer(
   // OFF restores the sorted sequential order.
   const [playlist, setPlaylist] = useState<Track[]>(() => {
     if (initialTracks && initialTracks.length > 0) {
-      return shuffleTracks(initialTracks);
+      return isOrdered ? initialTracks : shuffleTracks(initialTracks);
     }
     return shuffleTracks(mockTracks);
   });
@@ -73,10 +73,10 @@ export function usePlayer(
   const playerRef = useRef<YT.Player | null>(null);
   const intervalRef = useRef<number | null>(null);
   const contextKeyRef = useRef<string | null>(orderedContextKey);
-  const shuffleBeforeContextRef = useRef<boolean | null>(null);
+  const shuffleBeforeContextRef = useRef<boolean | null>(isOrdered ? true : null);
   const pendingStartRef = useRef<({ key: string } & ContextStart) | null>(null);
 
-  const [isShuffle, setIsShuffle] = useState(true);
+  const [isShuffle, setIsShuffle] = useState(!isOrdered);
 
   // Keep the same TRACK current when the playlist is reordered, re-sorted or
   // trimmed. This is done during render (React's "adjust state when a prop
@@ -123,7 +123,23 @@ export function usePlayer(
   currentTimeRef.current = currentTime;
   const durationRef = useRef(0);
   durationRef.current = playerDuration;
-  const seekResumeTimerRef = useRef<number | null>(null);
+  // One delayed start across row selection, skips and seek recovery. Entering
+  // Decks calls pause(), which must invalidate every outstanding start.
+  const startTimer = useRef<number | null>(null);
+  const cancelStart = useCallback(() => {
+    if (startTimer.current !== null) window.clearTimeout(startTimer.current);
+    startTimer.current = null;
+  }, []);
+  const scheduleStart = useCallback((delay = 100) => {
+    cancelStart();
+    startTimer.current = window.setTimeout(() => {
+      startTimer.current = null;
+      if (!currentTrackIdRef.current) return;
+      requestVideoPlay(playerRef.current);
+      setIsPlaying(true);
+    }, delay);
+  }, [cancelStart]);
+  useEffect(() => cancelStart, [cancelStart]);
   const lastSeekRef = useRef<{ time: number; at: number } | null>(null);
 
   // Helper to filter disliked tracks
@@ -136,6 +152,7 @@ export function usePlayer(
   // Update playlist when initialTracks changes
   useEffect(() => {
     if (!initialTracks || initialTracks.length === 0) {
+      cancelStart();
       setPlaylist([]);
       setCurrentIndex(0);
       setCurrentTime(0);
@@ -148,6 +165,7 @@ export function usePlayer(
 
     // Entering, leaving or switching an ordered context (a user playlist).
     if (contextKeyRef.current !== orderedContextKey) {
+      cancelStart();
       const wasOrdered = contextKeyRef.current !== null;
       contextKeyRef.current = orderedContextKey;
       const pending = pendingStartRef.current;
@@ -241,7 +259,7 @@ export function usePlayer(
         return sortSequential(pinned ? [...filtered, pinned] : filtered);
       }
     });
-  }, [initialTracks, dislikedTracks, isShuffle, filterDisliked, isUsingMockData, orderedContextKey, isOrdered]);
+  }, [initialTracks, dislikedTracks, isShuffle, filterDisliked, isUsingMockData, orderedContextKey, isOrdered, cancelStart]);
 
   useEffect(() => {
     if (playlist.length === 0) {
@@ -300,11 +318,8 @@ export function usePlayer(
       setPlaylist(next);
     }
     setCurrentTime(0);
-    setTimeout(() => {
-      requestVideoPlay(playerRef.current);
-      setIsPlaying(true);
-    }, 100);
-  }, [initialTracks, filterDisliked, isOrdered, playlist]);
+    scheduleStart();
+  }, [initialTracks, filterDisliked, isOrdered, playlist, scheduleStart]);
 
   /**
    * Call just before switching `orderedContextKey` to `key`: the switch then
@@ -353,19 +368,19 @@ export function usePlayer(
   // Player methods do not exist until the iframe reports ready, so every
   // call checks for the method first.
   const play = useCallback(() => {
+    cancelStart();
     const yt = playerRef.current;
     requestVideoPlay(yt);
     setIsPlaying(true);
-  }, []);
+  }, [cancelStart]);
 
   const pause = useCallback(() => {
-    // A seek just before the pause must not restart playback behind it.
-    if (seekResumeTimerRef.current) window.clearTimeout(seekResumeTimerRef.current);
-    seekResumeTimerRef.current = null;
+    cancelStart();
+    pendingStartRef.current = null;
     const yt = playerRef.current;
     if (yt && typeof yt.pauseVideo === 'function') yt.pauseVideo();
     setIsPlaying(false);
-  }, []);
+  }, [cancelStart]);
 
   const togglePlay = useCallback(() => {
     if (isPlaying) {
@@ -380,22 +395,16 @@ export function usePlayer(
     if (length === 0) return;
     setCurrentTime(0);
     setCurrentIndex((prev) => (prev + 1) % length);
-    setTimeout(() => {
-      requestVideoPlay(playerRef.current);
-      setIsPlaying(true);
-    }, 100);
-  }, []);
+    scheduleStart();
+  }, [scheduleStart]);
 
   const skipPrev = useCallback(() => {
     const length = playlistLengthRef.current;
     if (length === 0) return;
     setCurrentTime(0);
     setCurrentIndex((prev) => (prev - 1 + length) % length);
-    setTimeout(() => {
-      requestVideoPlay(playerRef.current);
-      setIsPlaying(true);
-    }, 100);
-  }, []);
+    scheduleStart();
+  }, [scheduleStart]);
 
   const skipNextRelease = useCallback(() => {
     if (playlist.length === 0) return;
@@ -406,12 +415,8 @@ export function usePlayer(
     if (nextIdx === -1) return;
     setCurrentTime(0);
     setCurrentIndex(nextIdx);
-    setTimeout(() => {
-      const yt = playerRef.current;
-      requestVideoPlay(yt);
-      setIsPlaying(true);
-    }, 100);
-  }, [playlist, currentIndex]);
+    scheduleStart();
+  }, [playlist, currentIndex, scheduleStart]);
 
   const skipPrevRelease = useCallback(() => {
     if (playlist.length === 0 || currentIndex === 0) return;
@@ -425,12 +430,8 @@ export function usePlayer(
       : i;
     setCurrentTime(0);
     setCurrentIndex(firstOfPrev !== -1 ? firstOfPrev : i);
-    setTimeout(() => {
-      const yt = playerRef.current;
-      requestVideoPlay(yt);
-      setIsPlaying(true);
-    }, 100);
-  }, [playlist, currentIndex]);
+    scheduleStart();
+  }, [playlist, currentIndex, scheduleStart]);
 
   // A seek keeps the transport state: a playing track keeps playing (the
   // iframe can come out of a seek paused or buffering, so playback is asked
@@ -442,20 +443,8 @@ export function usePlayer(
     yt.seekTo(time, true);
     lastSeekRef.current = { time, at: Date.now() };
     setCurrentTime(time);
-    if (seekResumeTimerRef.current) window.clearTimeout(seekResumeTimerRef.current);
-    seekResumeTimerRef.current = null;
-    if (!wasPlaying) return;
-    seekResumeTimerRef.current = window.setTimeout(() => {
-      seekResumeTimerRef.current = null;
-      const player = playerRef.current;
-      requestVideoPlay(player);
-      setIsPlaying(true);
-    }, 150);
-  }, []);
-
-  useEffect(() => () => {
-    if (seekResumeTimerRef.current) window.clearTimeout(seekResumeTimerRef.current);
-  }, []);
+    if (wasPlaying) scheduleStart(150);
+  }, [scheduleStart]);
 
   // Where the audio is now. For a moment after a seek the iframe still
   // reports the old position, so the seek target is trusted during that
@@ -493,12 +482,8 @@ export function usePlayer(
     if (index < 0 || index >= playlistLengthRef.current) return;
     setCurrentTime(0);
     setCurrentIndex(index);
-    // Force playback to start immediately
-    setTimeout(() => {
-      requestVideoPlay(playerRef.current);
-      setIsPlaying(true);
-    }, 100);
-  }, []);
+    scheduleStart();
+  }, [scheduleStart]);
 
   const toggleVideo = useCallback(() => {
     setShowVideo((prev) => !prev);
