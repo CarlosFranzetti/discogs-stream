@@ -56,6 +56,26 @@ try {
   await import('/src/index.css');
   const { createElement } = await import('react');
   const { createRoot } = await import('react-dom/client');
+  // Real browser timers and the library hook, with an inert provider.
+  const { usePlayer } = await import('/src/hooks/usePlayer.ts');
+  const orderHost = document.createElement('div');
+  const orderRoot = createRoot(orderHost);
+  const orderRows = demo.DEMO_TRACKS.slice(0, 3);
+  let transport;
+  let libraryStarts = 0;
+  function OrderProbe() {
+    transport = usePlayer(orderRows, undefined, { orderedContextKey: 'fixture' });
+    return null;
+  }
+  orderRoot.render(createElement(OrderProbe));
+  await wait(() => transport?.currentTrack, 'Missing ordered library');
+  if (transport.currentTrack.id !== orderRows[0].id || transport.isShuffle) throw Error('Initial order');
+  transport.playerRef.current = { playVideo() { libraryStarts++; } };
+  transport.selectTrack(2);
+  transport.pause();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  if (libraryStarts || transport.isPlaying || transport.currentIndex !== 2) throw Error('Late library restart');
+  orderRoot.unmount();
   const { DecksView } = await import('/src/components/decks/DecksView.tsx');
   // Simulate a short phone scroll area with an inert embed, no provider traffic.
   const { VideoViewport } = await import('/src/components/VideoViewport.tsx');
