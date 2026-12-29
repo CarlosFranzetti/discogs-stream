@@ -93,7 +93,6 @@ const EMPTY_STATE: DeckState = {
 const NUDGE_INTERVAL_MS = 120;
 const POLL_INTERVAL_MS = 100;
 const PLAYER_TIMEOUT_MS = 10_000;
-const PAUSED_SEEK_GUARD_MS = 1000;
 const DURATION_RETRY_MS = 300;
 const DURATION_RETRIES = 10;
 
@@ -138,8 +137,6 @@ export function useDeck(options: {
   // An iframe can deliver PLAYING after cancellation, even after PAUSED.
   // Only a new deliberate start on this deck should release the stop.
   const holdPauseRef = useRef(false);
-  /** True while a paused deck is seeking, so the player's transient "playing" event is not shown. */
-  const pausedSeekRef = useRef(false);
   const cueRef = useRef<(track: Track, token: number) => Promise<void>>(async () => {});
   const volumeRef = useRef(100);
   const nudgeRef = useRef<{ pending: number; last: number; timer: ReturnType<typeof setTimeout> | null }>({
@@ -240,10 +237,8 @@ export function useDeck(options: {
       const p = readyPlayerRef.current;
       if (!p) return;
       const wasPlaying = stateRef.current.status === 'playing';
-      pausedSeekRef.current = true;
-      later(() => {
-        pausedSeekRef.current = false;
-      }, PAUSED_SEEK_GUARD_MS);
+      // A cued seek may start the iframe even after it has acknowledged pause.
+      holdPauseRef.current = true;
       if (wasPlaying && typeof p.pauseVideo === 'function') p.pauseVideo();
       if (typeof p.seekTo === 'function') p.seekTo(target, true);
       if (!wasPlaying && typeof p.pauseVideo === 'function') p.pauseVideo();
@@ -251,7 +246,7 @@ export function useDeck(options: {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
       syncTimerRef.current = setTimeout(readNow, 250);
     },
-    [update, readNow, later],
+    [update, readNow],
   );
 
   const onPlayerState = useCallback(
@@ -279,14 +274,12 @@ export function useDeck(options: {
           }
         }
         clearPlayRequest();
-        if (!pausedSeekRef.current) update({ status: 'playing', error: null, speed: readSpeed() });
+        update({ status: 'playing', error: null, speed: readSpeed() });
       } else if (code === 2) {
         clearPlayRequest();
-        pausedSeekRef.current = false;
         update({ status: 'paused' });
       } else if (code === 0) {
         clearPlayRequest();
-        pausedSeekRef.current = false;
         clearNudge();
         if (previewRef.current) {
           // ENDED is no longer playing. Pause after seeking and suppress late starts.
@@ -512,7 +505,6 @@ export function useDeck(options: {
       cuedIdRef.current = null;
       retriedIdRef.current = null;
       previewRef.current = false;
-      pausedSeekRef.current = false;
       clearWatch();
       clearNudge();
       const prev = readyPlayerRef.current;
@@ -547,7 +539,6 @@ export function useDeck(options: {
       return;
     }
     previewRef.current = false;
-    pausedSeekRef.current = false;
     if (typeof p.playVideo === 'function') {
       clearPlayRequest();
       if (s !== 'playing') {
@@ -643,7 +634,6 @@ export function useDeck(options: {
       if (p && typeof p.playVideo === 'function') {
         holdPauseRef.current = false;
         previewRef.current = true;
-        pausedSeekRef.current = false;
         p.playVideo();
       }
     }
@@ -672,7 +662,6 @@ export function useDeck(options: {
     tokenRef.current++;
     cuedIdRef.current = null;
     previewRef.current = false;
-    pausedSeekRef.current = false;
     clearWatch();
     clearNudge();
     const p = readyPlayerRef.current;

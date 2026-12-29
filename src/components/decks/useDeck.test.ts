@@ -293,6 +293,37 @@ describe('useDeck', () => {
     }
   });
 
+  it.each(['seek', 'nudge', 'cue return'])('re-pauses early and delayed starts after %s', async command => {
+    vi.useFakeTimers();
+    try {
+      const { hook, p } = await setup();
+      const api = hook.result.current[1];
+      act(() => {
+        p.emit(5);
+        if (command === 'seek') api.seek(30);
+        else if (command === 'nudge') api.nudge(0.25);
+        else { p.emit(1); p.time = 30; api.cuePress(); }
+      });
+      expect(p.seekTo).toHaveBeenCalledOnce();
+      p.pauseVideo.mockClear();
+      act(() => {
+        p.emit(1);
+        p.emit(2);
+        vi.advanceTimersByTime(1500);
+        p.emit(1);
+      });
+      expect(p.pauseVideo).toHaveBeenCalledTimes(2);
+      expect(hook.result.current[0].status).toBe('paused');
+      expect(api.canLoad()).toBe(true);
+      act(() => { api.play(); p.emit(1); });
+      expect(hook.result.current[0].status).toBe('playing');
+      expect(api.canLoad()).toBe(false);
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('CUE: sets the cue paused, returns and pauses while playing', async () => {
     const { hook, p } = await setup();
     act(() => p.emit(5));

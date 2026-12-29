@@ -672,3 +672,7 @@ A local file can advance while [AudioContext.resume()](https://www.w3.org/TR/web
 ### 2026-12-29 R5 library cue completion
 
 Return a held library preview to its cue on ENDED. Cancel queued nudges and suppress late PLAYING until the next intentional start. A preview committed with Play ends normally. The [YouTube IFrame API](https://developers.google.com/youtube/iframe_api_reference#seekTo) can start playback on seek from ENDED and may land on an earlier keyframe. Use the existing seek then pause path. Simulated provider events cover both outcomes. Actual seek accuracy and audible output remain unverified. No new origins, credentials, storage, media extraction or rate changes.
+
+### 2026-12-29 R5 paused library transport
+
+The [YouTube IFrame API](https://developers.google.com/youtube/iframe_api_reference#seekTo) can start playback when seeking from CUED. The former one-second guard only hid PLAYING and expired on PAUSED. Use the existing stop guard to issue pause again until deliberate Play or a fresh cue preview. Simulate immediate PLAYING and another 1.5 seconds after PAUSED for a timeline jump, nudge and return to cue. Check intentional restart and live-load protection. No new permissions, requests to application servers, storage or rate changes. Actual iframe timing and audible leakage remain unverified.
