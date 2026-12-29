@@ -401,6 +401,28 @@ it('tracks native speed changes and ignores late events from an ejected file', (
   unmount();
 });
 
+it.each([
+  { latch: false, expected: 12 },
+  { latch: true, expected: 13 },
+])('handles a rejected start with cue latch $latch before native pause', async ({ latch, expected }) => {
+  const { api, player, result, unmount } = deck();
+  let rejectStart!: (reason: Error) => void;
+  player.play.mockImplementationOnce(() => new Promise<void>((_, reject) => { rejectStart = reject; }));
+  act(() => { api.seek(12); api.cuePress(); api.cueRelease(); api.cuePress(); });
+  player.currentTime = 13;
+  if (latch) act(() => api.toggle());
+  await act(async () => rejectStart(new DOMException('Blocked', 'NotAllowedError')));
+  act(() => { player.onpause(); api.cueRelease(); });
+  expect(player.pause).toHaveBeenCalled();
+  expect(player.currentTime).toBe(expected);
+  expect(result.current[0]).toMatchObject({
+    status: 'paused', cue: 12, time: expected, error: 'Playback blocked. Press play to retry.',
+  });
+  act(() => api.play());
+  expect(result.current[0]).toMatchObject({ status: 'playing', error: null });
+  unmount();
+});
+
 it('returns a native pause to cue before a pending play rejection arrives', async () => {
   const { api, player, result, unmount } = deck();
   let rejectPlay!: (reason: Error) => void;

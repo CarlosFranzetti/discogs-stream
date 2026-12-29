@@ -291,11 +291,13 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       update({ status: 'playing', error: null });
       const resumed = graph.current?.resume();
       void Promise.all([resumed, p.play()]).catch(() => {
-        if (attempt.current === ticket && current.current?.status !== 'error') {
-          p.pause();
-          preview.current = false;
-          update({ status: 'paused', error: 'Playback blocked. Press play to retry.' });
-        }
+        const active = current.current;
+        if (attempt.current !== ticket || active?.status !== 'playing') return;
+        // Media can advance before the mixer resumes. Play may also latch a held cue.
+        const returnToCue = preview.current;
+        pause();
+        if (returnToCue) seek(active.cue);
+        update({ error: 'Playback blocked. Press play to retry.' });
       });
     }
     function pause() {
