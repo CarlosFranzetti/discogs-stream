@@ -1,4 +1,4 @@
-import { canStartVideo, requestVideoPlay } from '@/lib/videoVisibility';
+
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePlayer, type ContextStart } from '@/hooks/usePlayer';
@@ -8,8 +8,7 @@ import { useYouTubeSearch } from '@/hooks/useYouTubeSearch';
 import { useAuth } from '@/hooks/useAuth';
 import { useTrackPreferences } from '@/hooks/useTrackPreferences';
 import { useCSVCollection } from '@/hooks/useCSVCollection';
-import { VideoViewport } from './VideoViewport';
-import { YouTubePlayer } from './YouTubePlayer';
+
 import { DirectAudioPlayer, DirectAudioPlayerRef } from './DirectAudioPlayer';
 import { PitchSlider } from './panel/PitchSlider';
 import { useDirectAudio } from '@/hooks/useDirectAudio';
@@ -244,10 +243,9 @@ export function MobilePlayer() {
   }, [discogsTracks]);
 
   const cacheHydratedRef = useRef<string | null>(null);
-  const [currentVideoId, setCurrentVideoId] = useState<string>('');
+  const [selection, setSelection] = useState<{ trackId: string; id: string } | null>(null);
   const lastSearchedTrackId = useRef<string>('');
-  const fallbackAttemptedRef = useRef<Set<string>>(new Set());
-  const candidateTriedRef = useRef<Set<string>>(new Set());
+
   const prefetchedRef = useRef<Set<string>>(new Set());
   const [activeSources, setActiveSources] = useState<SourceType[]>(['collection', 'wantlist']);
   const [hasUserInteracted, setHasUserInteracted] = useState(false);
@@ -348,7 +346,7 @@ export function MobilePlayer() {
     isPlaying,
     currentTime,
     playerDuration,
-    playerRef,
+
     play,
     pause,
     togglePlay,
@@ -384,8 +382,6 @@ export function MobilePlayer() {
   // on it tries again.
   const stalledTrackIdRef = useRef<string | null>(null);
   const [resolveNonce, setResolveNonce] = useState(0);
-  // Tracks whose video was reloaded once after a playback error (code 5).
-  const reloadedAfterErrorRef = useRef<Set<string>>(new Set());
 
   // Play a user playlist: in its own order from the top, shuffled, or from a
   // tapped row. If it is already the playing context this is a restart;
@@ -404,24 +400,20 @@ export function MobilePlayer() {
   const pitchControl = usePitch();
   const { getDirectAudioUrl } = useDirectAudio();
 
-  // Phase A1 — direct-audio engine state. When a direct stream (yt-dlp/Invidious)
-  // resolves for the current video, the <audio> element replaces the YT iframe.
-  const [directAudioUrl, setDirectAudioUrl] = useState<string | null>(null);
+  const currentVideoId = selection && selection.trackId === currentTrack?.id ? selection.id : '';
+  const alternateId = currentTrack?.youtubeCandidates?.find(id => id && id !== currentVideoId);
+  const sourceKey = currentTrack && currentVideoId ? JSON.stringify([currentTrack.id, currentVideoId]) : '';
+  const [stream, setStream] = useState<{ key: string; url: string } | null>(null);
+  const directAudioUrl = stream?.key === sourceKey ? stream.url : null;
   const [directDuration, setDirectDuration] = useState(0);
-  // Engine-handoff positions: iframe→direct on probe success, direct→iframe on
-  // stream failure. Both resume at the elapsed position instead of 0:00.
-  const [directHandoffTime, setDirectHandoffTime] = useState(0);
-  const iframeResumeAtRef = useRef(0);
   const directAudioRef = useRef<DirectAudioPlayerRef | null>(null);
-  const directFailedIds = useRef<Set<string>>(new Set());
-  const directConsecutiveFails = useRef(0);
 
   // When all CSV data is cleared, stop playback and return to title screen
   useEffect(() => {
     if (discogsTracks.length === 0) {
       setHasUserInteracted(false);
       setIsPlaying(false);
-      setCurrentVideoId('');
+      setSelection(null);
       setCurrentTime(0);
       setPlaylist([]);
       setCurrentIndex(0);
@@ -934,102 +926,45 @@ export function MobilePlayer() {
     setVolume(value[0]);
   }, [setVolume]);
 
-  // Enforce autoplay when skipping tracks. Retries for ~3s because the iframe
-  // may still be remounting when the video changes (e.g. right after the
-  // direct-audio engine unmounts on skip) — a single early check would give up
-  // before playerRef exists and leave the new track silent.
+  // Keep playback tied to the selected track. A failed lookup never mounts a video.
   useEffect(() => {
-    if (!isPlaying || !currentVideoId) return;
-    let attempts = 0;
-    const intervalId = window.setInterval(() => {
-      attempts += 1;
-      const yt = playerRef.current;
-      if (yt && typeof yt.getPlayerState === 'function') {
-        const state = yt.getPlayerState();
-        // Already playing (1) or buffering (3) — done.
-        if (state === 1 || state === 3) {
-          window.clearInterval(intervalId);
-          return;
-        }
-        requestVideoPlay(yt);
-      }
-      if (attempts >= 10) window.clearInterval(intervalId);
-    }, 300);
-    return () => window.clearInterval(intervalId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentVideoId, isPlaying]);
-
-  // Persist real duration from YouTube player back to track metadata.
-  // Guarded: after a skip, `playerDuration` briefly still holds the PREVIOUS
-  // video's duration while `currentTrack` is already the new track — stamping
-  // then poisons the new track (and the DB cache) with the old track's length.
-  // Only stamp when the player's loaded video is this track's video, and never
-  // stamp sub-30s "durations" (that's a bad link, not a track).
-  useEffect(() => {
-    if (playerDuration >= 30 && currentTrack && currentTrack.duration === 240) {
-      const loadedId = typeof playerRef.current?.getVideoData === 'function'
-        ? playerRef.current.getVideoData()?.video_id
-        : undefined;
-      const expectedId = currentVideoId || currentTrack.youtubeId;
-      if (!loadedId || !expectedId || loadedId !== expectedId) return;
-      applyTrackPatch(currentTrack.id, { duration: Math.round(playerDuration) });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playerDuration, currentTrack, currentVideoId, applyTrackPatch]);
-
-
-  // Phase A1 — probe for a direct audio stream whenever the video changes.
-  // The iframe plays immediately (no silent gap); when the probe succeeds the
-  // <audio> engine takes over at the elapsed position. A 9s race bounds the
-  // probe; after 3 consecutive failures the direct path is disabled for the
-  // session (stop paying the probe cost on a cold/blocked backend).
-  useEffect(() => {
-    setDirectAudioUrl(null);
     setDirectDuration(0);
-    setDirectHandoffTime(0);
-    iframeResumeAtRef.current = 0;
-    if (
-      !currentVideoId ||
-      !hasUserInteracted ||
-      directFailedIds.current.has(currentVideoId) ||
-      directConsecutiveFails.current >= 3
-    ) {
-      return;
-    }
+    setStream(null);
+  }, [sourceKey]);
+
+  const handleDirectError = useCallback(() => {
+    setStream(null);
+    pause();
+    toast.error('Audio unavailable. Press Play to retry or choose another record.', { id: 'audio-unavailable' });
+  }, [pause]);
+
+  useEffect(() => {
+    if (!hasUserInteracted || !isPlaying || !currentVideoId || !sourceKey || directAudioUrl) return;
     let cancelled = false;
-    const probedId = currentVideoId;
-    // 9s, not 5s: invidious-audio's own budget is ~8s (Invidious race, then
-    // Piped race). A shorter client race cut Piped off before it could answer.
-    // The wait costs nothing audible — the iframe is already playing.
-    let timeoutId = 0;
-    const timeout = new Promise<null>((resolve) => {
-      timeoutId = window.setTimeout(() => resolve(null), 9000);
-    });
-    Promise.race([getDirectAudioUrl(probedId), timeout]).then((result) => {
-      window.clearTimeout(timeoutId);
-      if (!result?.audioUrl) {
-        // Counted even if the listener has skipped on, so a backend that
-        // never answers is switched off after three tries either way.
-        directFailedIds.current.add(probedId);
-        directConsecutiveFails.current += 1;
-        return;
-      }
+    const timer = window.setTimeout(() => {
+      cancelled = true;
+      handleDirectError();
+    }, alternateId ? 18000 : 9000);
+    const resolveAudio = async () => {
+      const primary = await getDirectAudioUrl(currentVideoId);
+      if (cancelled || primary?.audioUrl || !alternateId) return primary;
+      return getDirectAudioUrl(alternateId);
+    };
+    resolveAudio().then(result => {
       if (cancelled) return;
-      {
-        directConsecutiveFails.current = 0;
-        // Hand off mid-play: pick up where the iframe currently is.
-        const yt = playerRef.current;
-        const elapsed =
-          yt && typeof yt.getCurrentTime === 'function' ? yt.getCurrentTime() : 0;
-        setDirectHandoffTime(elapsed > 1 ? elapsed : 0);
-        setDirectAudioUrl(result.audioUrl);
-      }
+      window.clearTimeout(timer);
+      if (!result?.audioUrl) return handleDirectError();
+      setStream({ key: sourceKey, url: result.audioUrl });
+    }, () => {
+      if (cancelled) return;
+      window.clearTimeout(timer);
+      handleDirectError();
     });
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentVideoId, hasUserInteracted, getDirectAudioUrl]);
+  }, [hasUserInteracted, isPlaying, currentVideoId, alternateId, sourceKey, directAudioUrl, getDirectAudioUrl, handleDirectError]);
 
   // Like/dislike handlers
   const handleLikeTrack = useCallback(() => {
@@ -1164,8 +1099,8 @@ export function MobilePlayer() {
       }, 200);
       toast.error(
         unreachable
-          ? 'Can\u2019t reach the video search right now. Playback is paused; press play to try again.'
-          : 'No playable video found for the last several tracks. Playback is paused; press play or pick a track.',
+          ? 'Search unavailable. Press Play to retry.'
+          : 'No audio links found. Press Play to retry or choose another record.',
         { id: 'auto-skip-stopped', duration: 8000 },
       );
       return;
@@ -1180,12 +1115,12 @@ export function MobilePlayer() {
   // fields is patched, and a lookup in flight must survive that.
   useEffect(() => {
     const track = currentTrackRef.current;
-    if (!track) return;
+    if (!track) { setSelection(null); return; }
     lastSearchedTrackId.current = track.id;
 
     if (track.youtubeId) {
-      setCurrentVideoId(track.youtubeId);
-      applyTrackPatch(track.id, { workingStatus: 'working' });
+      setSelection({ trackId: track.id, id: track.youtubeId });
+
       return;
     }
 
@@ -1194,11 +1129,8 @@ export function MobilePlayer() {
     let timedOut = false;
     let settled = false;
 
-    // Silence the previous track while this one is looked up: the old audio
-    // must not run on under the new track's title. With no id to show,
-    // YouTubePlayer stops its video (no "paused" event is raised, so the play
-    // intent survives and the new video starts by itself once it is found).
-    setCurrentVideoId('');
+    // Stop the old source until this track has a link.
+    setSelection(null);
 
     // After 3s without an answer, move on. The lookup has not said the track
     // is dead, so its status is left alone; a late answer is still recorded.
@@ -1209,13 +1141,7 @@ export function MobilePlayer() {
       // to; the player picks the id up from the track itself.
       const live = currentTrackRef.current;
       if (live && live.id === trackId && live.youtubeId) return;
-      // Never skip a track that is producing sound (it can have picked up a
-      // link from the background verifier in the meantime).
-      const yt = playerRef.current;
-      if (yt && typeof yt.getPlayerState === 'function') {
-        const state = yt.getPlayerState();
-        if (state === 1 /* playing */ || state === 3 /* buffering */) return;
-      }
+
       timedOut = true;
       autoSkip('unreachable', trackId);
     }, 3000);
@@ -1258,7 +1184,7 @@ export function MobilePlayer() {
       const live = currentTrackRef.current;
       const linkedMeanwhile = live && live.id === trackId ? live.youtubeId : '';
       if (linkedMeanwhile) {
-        if (isCurrent) setCurrentVideoId(linkedMeanwhile);
+        if (isCurrent) setSelection({ trackId, id: linkedMeanwhile });
         if (outcome === 'found') applyTrackPatch(trackId, { coverUrl, coverUrls });
         return;
       }
@@ -1271,7 +1197,7 @@ export function MobilePlayer() {
           coverUrls,
           workingStatus: 'working',
         });
-        if (isCurrent) setCurrentVideoId(videoId);
+        if (isCurrent) setSelection({ trackId, id: videoId });
         return;
       }
       // Only "the search answered and has nothing" marks a track as dead.
@@ -1310,36 +1236,17 @@ export function MobilePlayer() {
     });
   }, [currentIndex, playlist, prefetchVideos, applyTrackPatch]);
 
-  const handlePlayerStateChange = useCallback((state: number) => {
-    if (state === 0) skipNext();
-    if (state === 1) {
-      // Something is audibly playing: the automatic-skip allowances start over.
-      unreachableSkipsRef.current = 0;
-      deadTrackSkipsRef.current = 0;
-      stalledTrackIdRef.current = null;
-      const playingId = currentTrackRef.current?.id;
-      if (playingId) reloadedAfterErrorRef.current.delete(playingId);
-      setIsPlaying(true);
-    }
-    if (state === 2) setIsPlaying(false);
-  }, [skipNext, setIsPlaying]);
-
-
   // Phase A1 — direct-audio engine callbacks.
   const handleDirectEnded = useCallback(() => {
     skipNext();
   }, [skipNext]);
 
-  const handleDirectError = useCallback(() => {
-    // Stream URL went bad (expired signature, network) — fall back to the
-    // iframe for this video and never re-probe it this session. Resume at the
-    // elapsed position, not 0:00.
-    iframeResumeAtRef.current = directAudioRef.current?.getCurrentTime() || 0;
-    if (currentVideoId) directFailedIds.current.add(currentVideoId);
-    setDirectAudioUrl(null);
-  }, [currentVideoId]);
-
   const handleDirectTimeUpdate = useCallback((t: number) => {
+    if (t > 0) {
+      unreachableSkipsRef.current = 0;
+      deadTrackSkipsRef.current = 0;
+      stalledTrackIdRef.current = null;
+    }
     setCurrentTime(t);
     const d = directAudioRef.current?.getDuration() || 0;
     setDirectDuration((prev) => (d > 0 && Math.abs(prev - d) > 1 ? d : prev));
@@ -1375,127 +1282,6 @@ export function MobilePlayer() {
       ? directDuration || currentTrack?.duration || 0
       : playerDuration || currentTrack?.duration || 0,
   });
-
-  const currentVideoIdRef = useRef(currentVideoId);
-  currentVideoIdRef.current = currentVideoId;
-
-  const handlePlayerError = useCallback(
-    async (code: number) => {
-      const track = currentTrackRef.current;
-      if (!track) return;
-      const trackId = track.id;
-      const videoId = currentVideoIdRef.current || track.youtubeId || '';
-      const stillCurrent = () => currentTrackRef.current?.id === trackId;
-      // The player can raise an error while this track has no video at all
-      // (nothing loaded, or the previous video just stopped). That says
-      // nothing about this track.
-      if (!videoId) return;
-      // An error that belongs to a video other than this track's (a late
-      // event from the previous one) says nothing about this track.
-      const player = playerRef.current;
-      const loadedId = player && typeof player.getVideoData === 'function' ? player.getVideoData()?.video_id : undefined;
-      if (loadedId && videoId && loadedId !== videoId) return;
-
-      if (code === 5) {
-        // An HTML5 playback error is often transient and says nothing about
-        // the video: reload it once where it stopped, then move on without
-        // marking the track as dead.
-        const yt = playerRef.current;
-        if (!reloadedAfterErrorRef.current.has(trackId) && videoId && yt && typeof yt.loadVideoById === 'function') {
-          if (!canStartVideo(yt)) {
-            setIsPlaying(false);
-            return;
-          }
-          reloadedAfterErrorRef.current.add(trackId);
-          const at = typeof yt.getCurrentTime === 'function' ? yt.getCurrentTime() : 0;
-          yt.loadVideoById(videoId);
-          if (at > 1 && typeof yt.seekTo === 'function') yt.seekTo(at, true);
-          return;
-        }
-        autoSkip('unreachable', trackId);
-        return;
-      }
-
-      if (code === 100 || code === 2) {
-        // Video removed or id invalid: mark as non-working and skip.
-        applyTrackPatch(trackId, { workingStatus: 'non_working' });
-        autoSkip('dead', trackId);
-        return;
-      }
-
-      if (code !== 150 && code !== 101) return;
-
-      // Phase A3 — before any network re-search, try the already-cached
-      // alternate candidate (youtube2). Free, instant, quota-less.
-      if (!candidateTriedRef.current.has(trackId)) {
-        candidateTriedRef.current.add(trackId);
-        const cachedAlt = (track.youtubeCandidates || []).find((id) => id && id !== videoId);
-        if (cachedAlt) {
-          setCurrentVideoId(cachedAlt);
-          applyTrackPatch(trackId, { youtubeId: cachedAlt, workingStatus: 'working' });
-          return;
-        }
-      }
-
-      if (fallbackAttemptedRef.current.has(trackId)) {
-        // Already tried fallback, keep track in list but skip.
-        applyTrackPatch(trackId, { workingStatus: 'non_working' });
-        autoSkip('dead', trackId);
-        return;
-      }
-
-      fallbackAttemptedRef.current.add(trackId);
-
-      let result: { videoId: string; outcome: 'found' | 'none' | 'error' };
-      try {
-        result = await searchForVideoDetailed(track, { force: true, maxResults: 8 });
-      } catch {
-        result = { videoId: '', outcome: 'error' };
-      }
-
-      // The search took a while: the listener may be on another track by now.
-      // What was learned about THIS track is kept, but nothing is done to
-      // whatever is playing.
-      if (result.outcome === 'found' && result.videoId && result.videoId !== videoId) {
-        applyTrackPatch(trackId, { youtubeId: result.videoId, workingStatus: 'working' });
-        if (stillCurrent()) setCurrentVideoId(result.videoId);
-        return;
-      }
-      if (result.outcome === 'error') {
-        // No verdict: the same repair may be tried again later this session.
-        fallbackAttemptedRef.current.delete(trackId);
-        if (stillCurrent()) autoSkip('unreachable', trackId);
-        return;
-      }
-
-      // No alternative found - keep row but skip.
-      applyTrackPatch(trackId, { workingStatus: 'non_working' });
-      if (stillCurrent()) autoSkip('dead', trackId);
-    },
-    [searchForVideoDetailed, autoSkip, applyTrackPatch, playerRef, setIsPlaying]
-  );
-
-  // Bad-link repair: a "track" that reports a sub-30s duration against a
-  // multi-minute expectation is a teaser/Short that got persisted as the
-  // canonical link. Route it through the same recovery as a player error —
-  // cached alternate candidate first, then a forced re-search (refresh:true
-  // also overwrites the poisoned youtube_videos row with a better match).
-  const badDurationHandledRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (
-      playerDuration > 0 && playerDuration < 30 &&
-      currentTrack && (currentTrack.duration === 240 || currentTrack.duration >= 90) &&
-      !badDurationHandledRef.current.has(currentTrack.id)
-    ) {
-      const loadedId = typeof playerRef.current?.getVideoData === 'function'
-        ? playerRef.current.getVideoData()?.video_id
-        : undefined;
-      if (!loadedId || loadedId !== (currentVideoId || currentTrack.youtubeId)) return;
-      badDurationHandledRef.current.add(currentTrack.id);
-      handlePlayerError(150);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playerDuration, currentTrack, currentVideoId, handlePlayerError]);
 
   // Per-source reload — re-pulls that source's rows from the cloud cache
   // (discogs_track_cache) and rebuilds the local slice, picking up rescan
@@ -1544,7 +1330,7 @@ export function MobilePlayer() {
   }, [activeSources, discogsTracks]);
 
   const handleStartListening = useCallback(() => {
-    // Align the playlist with the resolved video before mounting the player
+    // Align the playlist with the selected record.
     if (currentVideoId) {
       const playingIdx = playlist.findIndex(t => t.youtubeId === currentVideoId);
       if (playingIdx !== -1 && playingIdx !== currentIndex) {
@@ -1571,7 +1357,7 @@ export function MobilePlayer() {
   const handleCollectionCSVUpload = async (file: File) => {
     try {
       setIsPlaying(false);
-      setCurrentVideoId('');
+      setSelection(null);
 
       const releaseTracks = await loadCollectionCSV(file);
       toast.success(`Loaded ${releaseTracks.length} releases from CSV — expanding tracks…`);
@@ -1592,7 +1378,7 @@ export function MobilePlayer() {
   const handleWantlistCSVUpload = async (file: File) => {
     try {
       setIsPlaying(false);
-      setCurrentVideoId('');
+      setSelection(null);
 
       const releaseTracks = await loadWantlistCSV(file);
       toast.success(`Loaded ${releaseTracks.length} releases from CSV — expanding tracks…`);
@@ -1634,16 +1420,14 @@ export function MobilePlayer() {
       toast.error('Cleared on this device, but the cloud copy could not be deleted. Try "Clear data" again when you are online.');
     });
     setDiscogsTracks([]);
-    setCurrentVideoId('');
+    setSelection(null);
     setHasUserInteracted(false);
     cachedRowsRef.current = [];
     cacheHydratedRef.current = null;
     hasAutoStartedRef.current = false;
     lastSearchedTrackId.current = '';
     prefetchedRef.current.clear();
-    fallbackAttemptedRef.current.clear();
-    candidateTriedRef.current.clear();
-    reloadedAfterErrorRef.current.clear();
+
     expandedReleaseIdsRef.current.clear();
     expandedOkRef.current.clear();
     expandAttemptsRef.current.clear();
@@ -1801,7 +1585,6 @@ export function MobilePlayer() {
     );
   }
 
-  const embedId = currentVideoId || currentTrack?.youtubeId || '';
   // Main player view
   return (
     <div
@@ -1912,41 +1695,18 @@ export function MobilePlayer() {
 
       {/* Main content */}
       <main className="flex-1 flex flex-col px-3 sm:px-4 pt-8 pb-2 overflow-y-auto overscroll-contain min-h-0">
-        {!directAudioUrl && embedId ? (
-          <VideoViewport
-            source={embedId}
-            blocked={isOptionsOpen || showReloadConfirm || (!isDesktop && sidebarOpen)}
-          >
-            <YouTubePlayer
-              videoId={embedId}
-              isPlaying={isPlaying}
-              showVideo
-              playerRef={playerRef}
-              onStateChange={handlePlayerStateChange}
-              onError={handlePlayerError}
-              onReady={() => {
-                audioController.attachYTPlayer(playerRef.current);
-                // direct→iframe failover: resume where the audio stream died
-                if (iframeResumeAtRef.current > 1 && typeof playerRef.current?.seekTo === 'function') {
-                  playerRef.current.seekTo(iframeResumeAtRef.current, true);
-                  iframeResumeAtRef.current = 0;
-                }
-              }}
-            />
-          </VideoViewport>
-        ) : (
-          <div
-            data-vinyl-container
-            className="relative mx-auto mb-7 shrink-0"
-            style={{ width: 'clamp(212px, 33svh, 295px)', aspectRatio: '1 / 1' }}
-          >
-            <MobileAlbumCover
-              track={currentTrack}
-              isPlaying={isPlaying}
-              onClick={handleTogglePlay}
-            />
-          </div>
-        )}
+
+        <div
+          data-vinyl-container
+          className="relative mx-auto mb-7 shrink-0"
+          style={{ width: 'clamp(212px, 33svh, 295px)', aspectRatio: '1 / 1' }}
+        >
+          <MobileAlbumCover
+            track={currentTrack}
+            isPlaying={isPlaying && !!directAudioUrl}
+            onClick={handleTogglePlay}
+          />
+        </div>
 
         {/* Track info */}
         <MobileTrackInfo track={currentTrack} />
@@ -2025,8 +1785,8 @@ export function MobilePlayer() {
             {/* space after div */}
             <div className="mt-2" />
             {/* Finding stream — always rendered to prevent layout shift */}
-            <p className={`text-[11px] text-center tracking-wide transition-opacity duration-200 ${isSearching ? 'opacity-100 text-muted-foreground/50' : 'opacity-0 select-none'}`}>
-              Finding stream...
+            <p className={`text-[11px] text-center tracking-wide transition-opacity duration-200 ${isSearching || (isPlaying && !directAudioUrl) ? 'opacity-100 text-muted-foreground/50' : 'opacity-0 select-none'}`}>
+              Finding audio...
             </p>
           </div>
         </div>
@@ -2038,7 +1798,7 @@ export function MobilePlayer() {
           ref={directAudioRef}
           audioUrl={directAudioUrl}
           isPlaying={isPlaying}
-          initialSeek={directHandoffTime}
+          key={currentTrack?.id}
           onEnded={handleDirectEnded}
           onError={handleDirectError}
           onTimeUpdate={handleDirectTimeUpdate}

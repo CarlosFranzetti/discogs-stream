@@ -3,7 +3,7 @@ import { Columns2, Columns3, Disc3, Library, Square } from 'lucide-react';
 import type { Track } from '@/types/track';
 import { PlaylistPanel, type PlaylistPanelProps } from '@/components/playlist/PlaylistPanel';
 import { DECK_PLAYING_NOTICE } from '@/components/decks/deckLogic';
-import { DECKS_NOTE, DecksView, type DecksLibraryApi } from '@/components/decks/DecksView';
+import { DecksView, type DecksLibraryApi } from '@/components/decks/DecksView';
 
 /**
  * The desktop workspace, shown beside the player at ≥1024px.
@@ -113,6 +113,7 @@ export function DesktopWorkspace({
       {decksOpened && (
         <div hidden={!decksVisible} className={decksVisible ? 'flex-1 min-h-0 min-w-0' : 'hidden'}>
           <DecksView
+            filesOnly
             library={library}
             resolveVideoId={resolveVideoId}
             active={decksVisible}
@@ -121,7 +122,7 @@ export function DesktopWorkspace({
               <div className="flex items-center gap-3 h-12 px-4 border-b border-border shrink-0">
                 <ModeSwitch mode={mode} onModeChange={onModeChange} />
                 <p className="flex-1 min-w-0 truncate text-xs text-muted-foreground">
-                  {DECKS_NOTE} Keys: Q / P play, A / L cue (hold to preview).
+                  Drop local audio on A and B. Keys: Q / P play, A / L cue (hold to preview).
                 </p>
               </div>
             }

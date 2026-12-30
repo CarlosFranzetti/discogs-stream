@@ -115,6 +115,7 @@ export const MobileAlbumCover = memo(function MobileAlbumCover({ track, isPlayin
         <div className="absolute inset-[28%] rounded-full overflow-hidden shadow-2xl border-2 border-vinyl-groove/40">
           {hasValidCover ? (
             <img
+              key={track.coverUrl}
               src={track.coverUrl}
               alt={`${track.album} by ${track.artist}`}
               className="w-full h-full object-cover"
