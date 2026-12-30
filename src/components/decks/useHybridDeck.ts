@@ -289,7 +289,10 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       if (p.ended) p.currentTime = 0;
       const ticket = ++attempt.current;
       update({ status: 'playing', error: null });
-      const resumed = graph.current?.resume();
+      const resumed = graph.current?.resume().then(() => {
+        // The destination can change while resume is pending, before timeupdate.
+        if (attempt.current === ticket) checkLiveOutput();
+      });
       void Promise.all([resumed, p.play()]).catch(() => {
         const active = current.current;
         if (attempt.current !== ticket || active?.status !== 'playing') return;

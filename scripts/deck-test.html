@@ -424,6 +424,26 @@ try {
   byLabel('Play deck A').click();
   await wait(() => document.body.textContent.includes('Restore stereo output'), 'Mono restart warning');
   if (!a.paused || contextA.state !== 'suspended' || b.paused) throw Error('Unsafe split restart');
+  // Simulate a destination change as resume resolves, without a sinkchange event.
+  contextA.destination.channelCount = 2;
+  const originalResume = contextA.resume;
+  let pausedAtResume;
+  contextA.resume = async function () {
+    await originalResume.call(this);
+    this.destination.channelCount = 1;
+    // Sample after the graph and deck promise handlers, before any media event.
+    queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => {
+      pausedAtResume = a.paused;
+    })));
+  };
+  try {
+    byLabel('Play deck A').click();
+    await wait(() => pausedAtResume !== undefined, 'Missing resume observation');
+    if (!pausedAtResume || b.paused) throw Error('Split output loss during resume');
+    await wait(() => document.body.textContent.includes('Restore stereo output'), 'Resume output warning');
+  } finally {
+    delete contextA.resume;
+  }
   contextA.destination.channelCount = 2;
   byLabel('Play deck A').click();
   await wait(() => !a.paused && !b.paused && ar() > 0.019 && ar() < 0.028 &&
