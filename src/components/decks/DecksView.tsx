@@ -18,6 +18,7 @@ export interface DecksLibraryApi {
 }
 
 export interface DecksViewProps {
+  filesOnly?: boolean;
   library: Track[];
   /** `failedIds`: videos a deck already found unplayable for this track. */
   resolveVideoId: (track: Track, failedIds: string[]) => Promise<string | null>;
@@ -52,6 +53,7 @@ const NOTICE_MS = 4000;
 export const DECKS_NOTE = 'File or drop audio for ±8% pitch. YouTube has fixed speeds.';
 
 export function DecksView({
+  filesOnly = false,
   library,
   resolveVideoId,
   onExit,
@@ -139,6 +141,10 @@ export function DecksView({
   /** The one path every load takes (row buttons, row click, drop): a playing deck is never loaded over. */
   const loadDeck = useCallback(
     (deck: DeckId, track: Track) => {
+      if (filesOnly) {
+        showNotice(deck, 'Use File or drop local audio here. Play library tracks in Crate.');
+        return;
+      }
       if (mixer.split) {
         showNotice(deck, 'Turn off Split Cue before loading a YouTube stream.');
         return;
@@ -151,7 +157,7 @@ export function DecksView({
       clearNotice(deck);
       void api.load(track);
     },
-    [apiA, apiB, showNotice, clearNotice, mixer.split],
+    [apiA, apiB, showNotice, clearNotice, mixer.split, filesOnly],
   );
 
   const dropOn = useCallback(
