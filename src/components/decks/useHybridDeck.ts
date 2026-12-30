@@ -324,7 +324,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
           cancelPending();
           update({ switching: true, error: null });
           switchTimer.current = setTimeout(() => abandonSwitch('Stream timed out. Original track kept.'), REPLACEMENT_TIMEOUT_MS);
-          await remote.load(track);
+          await replacement.stage(track);
           return;
         }
         dispose();

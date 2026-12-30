@@ -659,6 +659,7 @@ export function useDeck(options: {
   const eject = useCallback(() => {
     // A live deck is paused first; eject never cuts it.
     if (!canLoad()) return;
+    holdPauseRef.current = true;
     tokenRef.current++;
     cuedIdRef.current = null;
     previewRef.current = false;
@@ -723,11 +724,17 @@ export function useDeck(options: {
 
   // Hybrid file validation needs the latest selection even before React renders.
   const replacement = useMemo(() => ({
+    stage: async (track: Track) => {
+      if (!canLoad()) return;
+      // A staged iframe must stay silent while the file owns the deck.
+      holdPauseRef.current = true;
+      await load(track);
+    },
     hasTrack: () => !!stateRef.current.track && stateRef.current.status !== 'error',
     report: (error: string) => {
       if (canLoad() && stateRef.current.status !== 'error') update({ error });
     },
-  }), [canLoad, update]);
+  }), [canLoad, load, update]);
 
   return [state, api, replacement] as const;
 }

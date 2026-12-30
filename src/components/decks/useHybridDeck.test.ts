@@ -8,11 +8,15 @@ import type { Track } from '@/types/track';
 let emitState: (code: number) => void;
 let videoUrl: string;
 const cueVideo = vi.fn();
+const pauseVideo = vi.fn();
+const playVideo = vi.fn();
 vi.mock('@/lib/youtubeApi', () => ({
   loadYouTubeApi: async () => ({
     Player: class {
       getVideoUrl = () => videoUrl;
       cueVideoById = cueVideo;
+      pauseVideo = pauseVideo;
+      playVideo = playVideo;
       constructor(_host: unknown, { events }: { events: {
         onReady: (e: { target: unknown }) => void;
         onStateChange: (e: { data: number }) => void;
@@ -288,6 +292,35 @@ it('keeps a newly set local cue through late stream confirmation and allows a fr
   act(() => emitState(5));
   expect(result.current[0].track?.id).toBe('library');
   expect(revoke).toHaveBeenCalledOnce();
+  unmount();
+});
+
+it('re-pauses unsolicited stream starts during staging and after local playback wins', async () => {
+  const { result, api, player, unmount } = deck();
+  act(() => api.mountRef(document.createElement('div')));
+  await act(async () => api.load(libraryTrack));
+  act(() => emitState(1));
+  expect(pauseVideo).toHaveBeenCalledOnce();
+  expect(result.current[0]).toMatchObject({ switching: true, track: { title: 'a.wav' } });
+  act(() => { api.play(); emitState(1); emitState(5); });
+  expect(pauseVideo).toHaveBeenCalledTimes(2);
+  expect(player.play).toHaveBeenCalledOnce();
+  expect(result.current[0]).toMatchObject({ status: 'playing', track: { title: 'a.wav' } });
+  expect(revoke).not.toHaveBeenCalled();
+  unmount();
+});
+
+it('allows deliberate Play after a staged stream confirms its cue', async () => {
+  const { result, api, unmount } = deck();
+  act(() => api.mountRef(document.createElement('div')));
+  await act(async () => api.load(libraryTrack));
+  act(() => { emitState(1); emitState(5); });
+  expect(result.current[0].track?.id).toBe('library');
+  pauseVideo.mockClear();
+  act(() => { api.play(); emitState(1); });
+  expect(playVideo).toHaveBeenCalledOnce();
+  expect(pauseVideo).not.toHaveBeenCalled();
+  expect(api.canLoad()).toBe(false);
   unmount();
 });
 

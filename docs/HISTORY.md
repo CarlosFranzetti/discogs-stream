@@ -676,3 +676,7 @@ Return a held library preview to its cue on ENDED. Cancel queued nudges and supp
 ### 2026-12-29 R5 paused library transport
 
 The [YouTube IFrame API](https://developers.google.com/youtube/iframe_api_reference#seekTo) can start playback when seeking from CUED. The former one-second guard only hid PLAYING and expired on PAUSED. Use the existing stop guard to issue pause again until deliberate Play or a fresh cue preview. Simulate immediate PLAYING and another 1.5 seconds after PAUSED for a timeline jump, nudge and return to cue. Check intentional restart and live-load protection. No new permissions, requests to application servers, storage or rate changes. Actual iframe timing and audible leakage remain unverified.
+
+### 2026-12-29 R5 source handoff
+
+A PLAYING event before CUED could leave an invisible stream marked live and block its ejection while the file remained selected. [YouTube cueVideoById](https://developers.google.com/youtube/iframe_api_reference#cueVideoById) prepares a source for later playback. Keep the existing pause guard active during staging and after eject. Simulate an unexpected start, local Play with late provider callbacks and intentional library Play after confirmation. No changes to data access, media origins, provider speeds or mixer routing. Actual provider timing and physical isolation remain unverified.
