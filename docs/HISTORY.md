@@ -684,3 +684,7 @@ A PLAYING event before CUED could leave an invisible stream marked live and bloc
 ### 2026-12-29 R5 split cue restart
 
 The destination may change between pressing Play and completion of [AudioContext.resume](https://www.w3.org/TR/webaudio-1.0/#dom-audiocontext-resume). Recheck stereo availability for the current playback attempt before waiting for a media time update. In muted Chrome, simulate a mono destination as the real context resumes, check A pauses before the next media event and B stays active, then manually restart with stereo restored. No new permissions, device discovery, provider calls or routing defaults. This does not measure physical switching or guarantee silence during hardware transitions.
+
+### 2026-12-30 R5 local duration corrections
+
+The [HTML media standard](https://html.spec.whatwg.org/multipage/media.html#event-media-durationchange) allows browsers to revise a duration estimate after metadata loads. Refresh the active timeline without seeking or pausing. Keep valid cues and reset cues at or beyond the new end to zero. Ignore invalid durations and stale file events. Tests simulate longer and shorter estimates, invalid nudge bounds and replacement. No new file access, storage, permissions or provider calls. Browser WAV checks use fixed lengths. Real variable bitrate files and physical listening remain unverified.

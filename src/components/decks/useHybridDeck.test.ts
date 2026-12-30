@@ -38,6 +38,7 @@ class FakeAudio {
   playbackRate = 1;
   preservesPitch = true;
   paused = true;
+  ondurationchange = () => {};
   onratechange = () => {};
   ended = false;
   onended = () => {};
@@ -71,6 +72,40 @@ function deck(name = 'a.wav') {
   act(() => player.onloadedmetadata());
   return { ...hook, api, player };
 }
+
+it('updates the local timeline without interrupting playback or moving a valid cue', () => {
+  const { api, result, player, unmount } = deck();
+  act(() => { api.seek(20); api.cuePress(); api.play(); });
+  player.currentTime = 32;
+  player.duration = 240;
+  act(() => player.ondurationchange());
+  expect(result.current[0]).toMatchObject({ duration: 240, time: 32, cue: 20, status: 'playing' });
+  expect(api.canLoad()).toBe(false);
+  expect(player.pause).not.toHaveBeenCalled();
+  unmount();
+});
+
+it('resets an unreachable cue when the browser shortens a file', () => {
+  const { api, result, player, unmount } = deck();
+  act(() => { api.seek(170); api.cuePress(); });
+  player.duration = 160;
+  act(() => player.ondurationchange());
+  expect(result.current[0]).toMatchObject({ duration: 160, time: 160, cue: 0 });
+  unmount();
+});
+
+it('ignores invalid duration changes and callbacks from replaced files', () => {
+  const { api, result, player, unmount } = deck();
+  player.duration = NaN;
+  act(() => { player.ondurationchange(); api.nudge(0.02); });
+  expect(player.currentTime).toBe(0);
+  expect(result.current[0].duration).toBe(180);
+  act(() => { api.loadFile(new File([], 'new.wav')); players[1].oncanplay(); });
+  player.duration = 60;
+  act(() => player.ondurationchange());
+  expect(result.current[0]).toMatchObject({ duration: 180, track: { title: 'new.wav' } });
+  unmount();
+});
 
 it('plays two independent decks with bounded vinyl pitch and mixer gain', () => {
   const a = deck();

@@ -209,6 +209,18 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
         }
         update({ duration: player.duration, status: 'ready' });
       };
+      player.ondurationchange = () => {
+        const state = current.current;
+        if (audio.current !== player || !state?.duration || state.status === 'error') return;
+        const duration = player.duration;
+        if (!Number.isFinite(duration) || duration <= 0 || duration === state.duration) return;
+        // A revised estimate can put the old cue outside playable audio.
+        update({
+          duration,
+          time: Math.min(player.currentTime, duration),
+          cue: state.cue < duration ? state.cue : 0,
+        });
+      };
       player.onratechange = () => {
         // Read the current value when the queued event arrives, including native changes.
         const state = current.current;
@@ -315,6 +327,7 @@ export function useHybridDeck(options: Parameters<typeof useDeck>[0]): [FileDeck
       const p = audio.current;
       if (!p) return remote.seek(seconds);
       if (!current.current?.duration || !Number.isFinite(seconds)) return;
+      if (!Number.isFinite(p.duration) || p.duration <= 0) return;
       p.currentTime = Math.max(0, Math.min(seconds, p.duration));
       update({ time: p.currentTime, ...(current.current.status === 'ended' ? { status: 'paused' as const } : {}) });
     }
