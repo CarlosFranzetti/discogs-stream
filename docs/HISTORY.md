@@ -680,3 +680,7 @@ The [YouTube IFrame API](https://developers.google.com/youtube/iframe_api_refere
 ### 2026-12-29 R5 source handoff
 
 A PLAYING event before CUED could leave an invisible stream marked live and block its ejection while the file remained selected. [YouTube cueVideoById](https://developers.google.com/youtube/iframe_api_reference#cueVideoById) prepares a source for later playback. Keep the existing pause guard active during staging and after eject. Simulate an unexpected start, local Play with late provider callbacks and intentional library Play after confirmation. No changes to data access, media origins, provider speeds or mixer routing. Actual provider timing and physical isolation remain unverified.
+
+### 2026-12-29 R5 split cue restart
+
+The destination may change between pressing Play and completion of [AudioContext.resume](https://www.w3.org/TR/webaudio-1.0/#dom-audiocontext-resume). Recheck stereo availability for the current playback attempt before waiting for a media time update. In muted Chrome, simulate a mono destination as the real context resumes, check A pauses before the next media event and B stays active, then manually restart with stereo restored. No new permissions, device discovery, provider calls or routing defaults. This does not measure physical switching or guarantee silence during hardware transitions.
